@@ -16,63 +16,27 @@
         <h1 class="brand-title">SimpleChess</h1>
       </div>
 
-      <div class="controls-bar">
-        <button id="btn-visual-lab" class="btn btn-secondary">Visual Lab</button>
-        <div id="game-controls" class="game-controls" hidden>
-          <button id="btn-to-menu" class="btn btn-secondary">← Menu</button>
-          <label class="control-group">
-            <span>Opponent</span>
-            <select id="game-mode">
-              <option value="easy">AI: Easy</option>
-              <option value="medium" selected>AI: Medium</option>
-              <option value="hard">AI: Hard</option>
-              <option value="local2p">2 Players (Local)</option>
-            </select>
-          </label>
-          <label class="control-group" id="play-side-group">
-            <span>Play As</span>
-            <select id="play-side">
-              <option value="w" selected>White</option>
-              <option value="b">Black</option>
-            </select>
-          </label>
-          <button id="btn-restart" class="btn btn-primary">New Game</button>
-        </div>
+      <div class="controls-bar" id="game-controls" hidden>
+        <button id="btn-restart" class="btn btn-primary">New Game</button>
       </div>
     </header>
-
-    <!-- Temporary Visual Lab for sifting through Menu, Background & Logo options -->
-    <section id="visual-lab-bar" class="visual-lab-bar" hidden>
-      <div class="lab-bar-inner">
-        <label class="lab-field">
-          <span>Menu Layout</span>
-          <select id="lab-menu-layout">
-            <option value="bento" selected>1. Bento Dashboard</option>
-            <option value="arcade">2. Centered Arcade Hub</option>
-            <option value="sidebar">3. Sidebar + Main Stage</option>
-            <option value="split">4. Split Hero + Board Preview</option>
-            <option value="stack">5. Minimalist Card Stack</option>
-          </select>
-        </label>
-        <label class="lab-field">
-          <span>Background</span>
-          <select id="lab-bg-style"></select>
-        </label>
-        <label class="lab-field">
-          <span>Logo</span>
-          <select id="lab-logo-style"></select>
-        </label>
-        <button id="btn-close-vlab" class="btn btn-secondary btn-sm">Done</button>
-      </div>
-    </section>
 
     <!-- Precursor Home Menu -->
     <section id="home-menu" class="home-menu"></section>
 
+    <!-- Loading Transition Overlay -->
+    <section id="loading-screen" class="loading-screen" hidden>
+      <div class="loading-card">
+        <div class="loading-grid" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <h2 id="loading-title">Preparing Match...</h2>
+        <p id="loading-sub">Pocket Chess - AI Medium</p>
+      </div>
+    </section>
+
     <!-- Game View -->
     <div id="game-view" hidden>
-      <nav class="variant-tabs" id="variant-tabs" aria-label="Chess Variants"></nav>
-
       <main class="workspace">
         <section class="board-column">
           <div class="player-banner" id="banner-top">
@@ -80,7 +44,7 @@
               <span class="dot" id="dot-top"></span>
               <span class="player-name" id="label-top">AI (Black)</span>
               <span class="turn-pill" id="turn-top" hidden>Turn</span>
-              <span class="status-pill" id="ai-thinking-top" hidden>Thinking…</span>
+              <span class="status-pill" id="ai-thinking-top" hidden>Thinking...</span>
             </div>
             <div class="captured-row" id="captured-top"></div>
           </div>
@@ -113,7 +77,7 @@
               <span class="dot" id="dot-bottom"></span>
               <span class="player-name" id="label-bottom">You (White)</span>
               <span class="turn-pill" id="turn-bottom" hidden>Your Turn</span>
-              <span class="status-pill" id="ai-thinking-bottom" hidden>Thinking…</span>
+              <span class="status-pill" id="ai-thinking-bottom" hidden>Thinking...</span>
               <span class="premove-pill" id="premove-indicator" hidden>Premove Ready</span>
               <span class="analysis-pill" id="analysis-indicator" hidden>Sandbox (Both Sides)</span>
             </div>
@@ -133,13 +97,14 @@
               <span class="move-count" id="move-count">Move 0 / 0</span>
             </div>
             <div class="history-controls">
-              <button id="btn-back" class="btn btn-secondary" title="Step back one move">◀ Undo</button>
-              <button id="btn-forward" class="btn btn-secondary" title="Step forward one move">Forward ▶</button>
-              <button id="btn-reset-view" class="btn btn-secondary" title="Jump back to current position">Reset ⏭</button>
+              <button id="btn-back" class="btn btn-secondary">◀ Undo</button>
+              <button id="btn-forward" class="btn btn-secondary">Forward ▶</button>
+              <button id="btn-reset-view" class="btn btn-secondary">Reset ⏭</button>
             </div>
-            <p class="history-hint" id="history-hint">
-              Drag any square with your piece to move. Right-click drag to draw arrows.
-            </p>
+            <div class="match-actions" id="match-actions">
+              <button id="btn-offer-draw" class="btn btn-secondary">Offer Draw</button>
+              <button id="btn-resign" class="btn btn-danger">Resign</button>
+            </div>
           </div>
 
           <div class="panel">
@@ -160,7 +125,7 @@
   <!-- Floating Drag Ghost -->
   <div id="drag-ghost" class="drag-ghost" hidden></div>
 
-  <!-- Placeholder Notice Toast -->
+  <!-- Notice Toast -->
   <div id="menu-toast" class="menu-toast" hidden></div>
 
   <script src="js/variants.js"></script>

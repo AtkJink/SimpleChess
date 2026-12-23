@@ -131,5 +131,5 @@ window.ChessAI = (() => {
     return bestMoves[Math.floor(Math.random() * bestMoves.length)];
   }
 
-  return { chooseMove };
+  return { chooseMove, evaluate };
 })();
