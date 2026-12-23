@@ -3,11 +3,6 @@ window.ChessEngine = (() => {
   const FILES = ['a', 'b', 'c', 'd', 'e', 'f'];
   const EVOLUTION_CHAIN = { P: 'N', N: 'B', B: 'R', R: 'Q', Q: 'Q', K: 'K' };
 
-  const UNICODE = {
-    w: { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙' },
-    b: { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' }
-  };
-
   function createGame(variantId) {
     const variant = window.VARIANTS[variantId];
     const setup = variant.setup();
@@ -31,7 +26,7 @@ window.ChessEngine = (() => {
       captured: { w: [], b: [] },
       history: [],
       lastMove: null,
-      status: 'playing', // 'playing' | 'checkmate' | 'stalemate' | 'hill'
+      status: 'playing', // 'playing' | 'checkmate' | 'stalemate'
       winner: null
     };
   }
@@ -60,10 +55,6 @@ window.ChessEngine = (() => {
     return r >= 0 && r < SIZE && c >= 0 && c < SIZE;
   }
 
-  function isHillSquare(r, c) {
-    return (r === 2 || r === 3) && (c === 2 || c === 3);
-  }
-
   function findKing(board, color) {
     for (let r = 0; r < SIZE; r++) {
       for (let c = 0; c < SIZE; c++) {
@@ -78,7 +69,6 @@ window.ChessEngine = (() => {
 
   function isSquareAttacked(board, targetR, targetC, byColor) {
     const pawnDir = byColor === 'w' ? -1 : 1;
-    // Pawns attack diagonally forward from their perspective, so check backwards from target
     const pr = targetR - pawnDir;
     for (const dc of [-1, 1]) {
       const pc = targetC + dc;
@@ -88,7 +78,6 @@ window.ChessEngine = (() => {
       }
     }
 
-    // Knights
     const knightDeltas = [
       [-2, -1], [-2, 1], [-1, -2], [-1, 2],
       [1, -2], [1, 2], [2, -1], [2, 1]
@@ -102,7 +91,6 @@ window.ChessEngine = (() => {
       }
     }
 
-    // Kings
     for (let dr = -1; dr <= 1; dr++) {
       for (let dc = -1; dc <= 1; dc++) {
         if (dr === 0 && dc === 0) continue;
@@ -115,7 +103,6 @@ window.ChessEngine = (() => {
       }
     }
 
-    // Orthogonal sliders (R, Q)
     const orthoDirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
     for (const [dr, dc] of orthoDirs) {
       let r = targetR + dr;
@@ -131,7 +118,6 @@ window.ChessEngine = (() => {
       }
     }
 
-    // Diagonal sliders (B, Q)
     const diagDirs = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
     for (const [dr, dc] of diagDirs) {
       let r = targetR + dr;
@@ -253,7 +239,6 @@ window.ChessEngine = (() => {
       }
     }
 
-    // Reserve deployments for Draft & Deploy
     if (variant.hasReserve && state.reserves[color].length > 0) {
       const uniqueTypes = [...new Set(state.reserves[color])];
       const homeRows = color === 'w' ? [4, 5] : [0, 1];
@@ -292,7 +277,6 @@ window.ChessEngine = (() => {
         next.captured[color].push(target.type);
       }
 
-      // Promotion / Evolution
       if (moving.type === 'P' && ((color === 'w' && move.to.r === 0) || (color === 'b' && move.to.r === SIZE - 1))) {
         moving.type = 'Q';
       } else if (variant.isEvolution && target && moving.type !== 'K') {
@@ -305,6 +289,8 @@ window.ChessEngine = (() => {
 
     next.turn = opp;
     next.lastMove = move;
+    next.status = 'playing';
+    next.winner = null;
     return next;
   }
 
@@ -317,7 +303,6 @@ window.ChessEngine = (() => {
     for (const move of pseudo) {
       const next = applyMoveOnBoard(state, move, color);
       if (isInCheck(next.board, color)) continue;
-      // In Draft & Deploy, dropping a piece cannot directly give check
       if (move.kind === 'drop' && isInCheck(next.board, opp)) continue;
       legal.push(move);
     }
@@ -341,31 +326,23 @@ window.ChessEngine = (() => {
       note += `↑${movedPieceType}`;
     }
     if (nextState.status === 'checkmate') note += '#';
-    else if (nextState.status === 'hill') note += '★';
     else if (isInCheck(nextState.board, nextState.turn)) note += '+';
     return note;
   }
 
   function makeMove(state, move) {
     const color = state.turn;
-    const variant = window.VARIANTS[state.variantId];
     const next = applyMoveOnBoard(state, move, color);
     const movedPieceType = next.board[move.to.r][move.to.c].type;
 
-    // Check Hill victory
-    if (variant.isHill && move.kind === 'move' && move.piece === 'K' && isHillSquare(move.to.r, move.to.c)) {
-      next.status = 'hill';
-      next.winner = color;
-    } else {
-      const oppLegal = getLegalMoves(next, next.turn);
-      if (oppLegal.length === 0) {
-        if (isInCheck(next.board, next.turn)) {
-          next.status = 'checkmate';
-          next.winner = color;
-        } else {
-          next.status = 'stalemate';
-          next.winner = null;
-        }
+    const oppLegal = getLegalMoves(next, next.turn);
+    if (oppLegal.length === 0) {
+      if (isInCheck(next.board, next.turn)) {
+        next.status = 'checkmate';
+        next.winner = color;
+      } else {
+        next.status = 'stalemate';
+        next.winner = null;
       }
     }
 
@@ -377,10 +354,8 @@ window.ChessEngine = (() => {
   return {
     SIZE,
     FILES,
-    UNICODE,
     createGame,
     cloneState,
-    isHillSquare,
     isInCheck,
     getLegalMoves,
     makeMove,

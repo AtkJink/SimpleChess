@@ -8,7 +8,6 @@ window.ChessAI = (() => {
     K: 20000
   };
 
-  // Center-focused positional bonus for 6x6 board
   const CENTER_TABLE = [
     [0,  5,  8,  8,  5, 0],
     [5, 14, 20, 20, 14, 5],
@@ -19,7 +18,7 @@ window.ChessAI = (() => {
   ];
 
   function evaluate(state) {
-    if (state.status === 'checkmate' || state.status === 'hill') {
+    if (state.status === 'checkmate') {
       return state.winner === 'b' ? 100000 : -100000;
     }
     if (state.status === 'stalemate') {
@@ -40,15 +39,7 @@ window.ChessAI = (() => {
           const advance = p.color === 'b' ? r : 5 - r;
           val += advance * 18;
           val += CENTER_TABLE[r][c] * 0.5;
-        } else if (p.type === 'K') {
-          if (variant.isHill) {
-            // Reward King marching toward the center Hill squares
-            const distToHill = Math.min(
-              Math.abs(r - 2.5) + Math.abs(c - 2.5)
-            );
-            val += Math.round((5 - distToHill) * 45);
-          }
-        } else {
+        } else if (p.type !== 'K') {
           val += CENTER_TABLE[r][c];
         }
 
@@ -56,7 +47,6 @@ window.ChessAI = (() => {
       }
     }
 
-    // Reserve pieces (slightly discounted so AI prefers deploying them)
     if (variant.hasReserve) {
       for (const t of state.reserves.b) score += Math.round(PIECE_VALUES[t] * 0.85);
       for (const t of state.reserves.w) score -= Math.round(PIECE_VALUES[t] * 0.85);
@@ -65,15 +55,12 @@ window.ChessAI = (() => {
     return score;
   }
 
-  function orderMoves(moves, variant) {
+  function orderMoves(moves) {
     return moves.sort((a, b) => {
       const scoreMove = m => {
         let s = 0;
         if (m.capture) s += PIECE_VALUES[m.capture] * 10 - PIECE_VALUES[m.piece];
         if (m.kind === 'drop') s += PIECE_VALUES[m.piece] * 0.5 + CENTER_TABLE[m.to.r][m.to.c];
-        if (variant.isHill && m.piece === 'K' && window.ChessEngine.isHillSquare(m.to.r, m.to.c)) {
-          s += 50000;
-        }
         s += CENTER_TABLE[m.to.r][m.to.c];
         return s;
       };
@@ -84,14 +71,12 @@ window.ChessAI = (() => {
   function minimax(state, depth, alpha, beta, maximizing) {
     if (depth === 0 || state.status !== 'playing') {
       const evalScore = evaluate(state);
-      // Prefer faster wins / slower losses
       if (evalScore > 50000) return evalScore + depth * 100;
       if (evalScore < -50000) return evalScore - depth * 100;
       return evalScore;
     }
 
-    const variant = window.VARIANTS[state.variantId];
-    const moves = orderMoves(window.ChessEngine.getLegalMoves(state), variant);
+    const moves = orderMoves(window.ChessEngine.getLegalMoves(state));
 
     if (maximizing) {
       let maxEval = -Infinity;
@@ -120,8 +105,7 @@ window.ChessAI = (() => {
     const moves = window.ChessEngine.getLegalMoves(state);
     if (moves.length === 0) return null;
 
-    const variant = window.VARIANTS[state.variantId];
-    const ordered = orderMoves(moves, variant);
+    const ordered = orderMoves(moves);
     const depth = difficulty === 'hard' ? 3 : difficulty === 'medium' ? 2 : 1;
 
     let bestScore = -Infinity;
