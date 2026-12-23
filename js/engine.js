@@ -278,7 +278,7 @@ window.ChessEngine = (() => {
       }
 
       if (moving.type === 'P' && ((color === 'w' && move.to.r === 0) || (color === 'b' && move.to.r === SIZE - 1))) {
-        moving.type = 'Q';
+        moving.type = move.promotion || 'Q';
       } else if (variant.isEvolution && target && moving.type !== 'K') {
         moving.type = EVOLUTION_CHAIN[moving.type];
       }

@@ -17,9 +17,10 @@ window.ChessAI = (() => {
     [0,  5,  8,  8,  5, 0]
   ];
 
-  function evaluate(state) {
+  // Evaluates from aiColor's perspective (positive = good for aiColor)
+  function evaluate(state, aiColor) {
     if (state.status === 'checkmate') {
-      return state.winner === 'b' ? 100000 : -100000;
+      return state.winner === aiColor ? 100000 : -100000;
     }
     if (state.status === 'stalemate') {
       return 0;
@@ -32,7 +33,7 @@ window.ChessAI = (() => {
       for (let c = 0; c < 6; c++) {
         const p = state.board[r][c];
         if (!p) continue;
-        const sign = p.color === 'b' ? 1 : -1;
+        const sign = p.color === aiColor ? 1 : -1;
         let val = PIECE_VALUES[p.type];
 
         if (p.type === 'P') {
@@ -48,8 +49,9 @@ window.ChessAI = (() => {
     }
 
     if (variant.hasReserve) {
-      for (const t of state.reserves.b) score += Math.round(PIECE_VALUES[t] * 0.85);
-      for (const t of state.reserves.w) score -= Math.round(PIECE_VALUES[t] * 0.85);
+      const oppColor = aiColor === 'w' ? 'b' : 'w';
+      for (const t of state.reserves[aiColor]) score += Math.round(PIECE_VALUES[t] * 0.85);
+      for (const t of state.reserves[oppColor]) score -= Math.round(PIECE_VALUES[t] * 0.85);
     }
 
     return score;
@@ -68,9 +70,9 @@ window.ChessAI = (() => {
     });
   }
 
-  function minimax(state, depth, alpha, beta, maximizing) {
+  function minimax(state, depth, alpha, beta, maximizing, aiColor) {
     if (depth === 0 || state.status !== 'playing') {
-      const evalScore = evaluate(state);
+      const evalScore = evaluate(state, aiColor);
       if (evalScore > 50000) return evalScore + depth * 100;
       if (evalScore < -50000) return evalScore - depth * 100;
       return evalScore;
@@ -82,7 +84,7 @@ window.ChessAI = (() => {
       let maxEval = -Infinity;
       for (const move of moves) {
         const next = window.ChessEngine.makeMove(state, move);
-        const ev = minimax(next, depth - 1, alpha, beta, false);
+        const ev = minimax(next, depth - 1, alpha, beta, false, aiColor);
         if (ev > maxEval) maxEval = ev;
         if (ev > alpha) alpha = ev;
         if (beta <= alpha) break;
@@ -92,7 +94,7 @@ window.ChessAI = (() => {
       let minEval = Infinity;
       for (const move of moves) {
         const next = window.ChessEngine.makeMove(state, move);
-        const ev = minimax(next, depth - 1, alpha, beta, true);
+        const ev = minimax(next, depth - 1, alpha, beta, true, aiColor);
         if (ev < minEval) minEval = ev;
         if (ev < beta) beta = ev;
         if (beta <= alpha) break;
@@ -102,6 +104,7 @@ window.ChessAI = (() => {
   }
 
   function chooseMove(state, difficulty = 'medium') {
+    const aiColor = state.turn;
     const moves = window.ChessEngine.getLegalMoves(state);
     if (moves.length === 0) return null;
 
@@ -113,7 +116,7 @@ window.ChessAI = (() => {
 
     for (const move of ordered) {
       const next = window.ChessEngine.makeMove(state, move);
-      let score = minimax(next, depth - 1, -Infinity, Infinity, false);
+      let score = minimax(next, depth - 1, -Infinity, Infinity, false, aiColor);
       if (difficulty === 'easy') {
         score += (Math.random() - 0.5) * 90;
       }

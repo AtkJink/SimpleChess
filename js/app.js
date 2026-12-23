@@ -1,10 +1,25 @@
 (() => {
   const { SIZE, FILES, createGame, cloneState, isInCheck, getLegalMoves, makeMove } = window.ChessEngine;
   const { renderPiece } = window.ChessPieces;
+  const Sound = window.ChessSound;
+
+  const ARROW_COLORS = {
+    amber: 'rgba(245, 158, 11, 0.55)',
+    sky: 'rgba(56, 189, 248, 0.55)',
+    emerald: 'rgba(52, 211, 153, 0.55)',
+    rose: 'rgba(244, 63, 94, 0.55)',
+    violet: 'rgba(167, 139, 250, 0.55)'
+  };
+
+  const MAT_VALUES = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
+  const CAP_ORDER = ['P', 'N', 'B', 'R', 'Q'];
 
   let currentVariantId = 'pocket';
-  let currentPieceSet = 'neo';
-  let currentBoardTheme = 'green';
+  let currentPiecePalette = 'ivoryCharcoal';
+  let currentBoardTheme = 'slate';
+  let currentArrowColor = 'amber';
+  let playerColor = 'w';
+  let flipped = false;
 
   let timeline = [];
   let viewIndex = 0;
@@ -13,11 +28,10 @@
 
   let selectedSquare = null;
   let selectedReservePiece = null;
-  let queuedPremove = null; // { kind, piece, from, to }
-  let arrows = []; // [{ from: {r,c}, to: {r,c} }]
+  let queuedPremove = null;
+  let arrows = [];
 
-  // Pointer interaction state
-  let dragState = null; // { kind, pieceType, color, from, startX, startY, active, squareSize }
+  let dragState = null;
   let arrowStart = null;
   let resultTimer = null;
 
@@ -28,12 +42,14 @@
   const arrowLayerEl = document.getElementById('arrow-layer');
   const dragGhostEl = document.getElementById('drag-ghost');
 
-  const pieceSetEl = document.getElementById('piece-set');
-  const boardThemeEl = document.getElementById('board-theme');
+  const playSideEl = document.getElementById('play-side');
   const difficultyEl = document.getElementById('ai-difficulty');
+  const boardThemeEl = document.getElementById('board-theme');
+  const piecePaletteEl = document.getElementById('piece-palette');
+  const arrowColorEl = document.getElementById('arrow-color');
+  const btnFlip = document.getElementById('btn-flip');
+  const btnSound = document.getElementById('btn-sound');
   const btnRestart = document.getElementById('btn-restart');
-  const btnPlayAgain = document.getElementById('btn-play-again');
-  const btnDismissResult = document.getElementById('btn-dismiss-result');
 
   const btnBack = document.getElementById('btn-back');
   const btnForward = document.getElementById('btn-forward');
@@ -41,22 +57,33 @@
   const moveCountEl = document.getElementById('move-count');
   const historyHintEl = document.getElementById('history-hint');
 
-  const reserveWhiteEl = document.getElementById('reserve-white');
-  const reserveWhitePiecesEl = document.getElementById('reserve-white-pieces');
-  const reserveBlackEl = document.getElementById('reserve-black');
-  const reserveBlackPiecesEl = document.getElementById('reserve-black-pieces');
+  const dotTopEl = document.getElementById('dot-top');
+  const labelTopEl = document.getElementById('label-top');
+  const turnTopEl = document.getElementById('turn-top');
+  const aiThinkingTopEl = document.getElementById('ai-thinking-top');
+  const capturedTopEl = document.getElementById('captured-top');
 
-  const capturedWhiteEl = document.getElementById('captured-by-white');
-  const capturedBlackEl = document.getElementById('captured-by-black');
-  const turnIndicatorEl = document.getElementById('turn-indicator');
-  const aiThinkingEl = document.getElementById('ai-thinking');
+  const dotBottomEl = document.getElementById('dot-bottom');
+  const labelBottomEl = document.getElementById('label-bottom');
+  const turnBottomEl = document.getElementById('turn-bottom');
+  const aiThinkingBottomEl = document.getElementById('ai-thinking-bottom');
   const premoveIndicatorEl = document.getElementById('premove-indicator');
   const analysisIndicatorEl = document.getElementById('analysis-indicator');
-  const labelBlackEl = document.getElementById('label-black');
+  const capturedBottomEl = document.getElementById('captured-bottom');
 
-  const resultBannerEl = document.getElementById('result-banner');
+  const reserveTopEl = document.getElementById('reserve-top');
+  const reserveTopLabelEl = document.getElementById('reserve-top-label');
+  const reserveTopPiecesEl = document.getElementById('reserve-top-pieces');
+  const reserveBottomEl = document.getElementById('reserve-bottom');
+  const reserveBottomLabelEl = document.getElementById('reserve-bottom-label');
+  const reserveBottomPiecesEl = document.getElementById('reserve-bottom-pieces');
+
+  const boardResultBannerEl = document.getElementById('board-result-banner');
   const resultTitleEl = document.getElementById('result-title');
   const resultSubtitleEl = document.getElementById('result-subtitle');
+
+  const promotionOverlayEl = document.getElementById('promotion-overlay');
+  const promotionChoicesEl = document.getElementById('promotion-choices');
 
   const variantTitleEl = document.getElementById('variant-title');
   const variantTagEl = document.getElementById('variant-tag');
@@ -72,8 +99,22 @@
     return viewIndex === timeline.length - 1;
   }
 
-  function isGameFinished() {
-    return timeline[timeline.length - 1].status !== 'playing';
+  function getAiColor() {
+    return playerColor === 'w' ? 'b' : 'w';
+  }
+
+  function toLogical(vr, vc) {
+    return {
+      r: flipped ? SIZE - 1 - vr : vr,
+      c: flipped ? SIZE - 1 - vc : vc
+    };
+  }
+
+  function toVisual(r, c) {
+    return {
+      vr: flipped ? SIZE - 1 - r : r,
+      vc: flipped ? SIZE - 1 - c : c
+    };
   }
 
   function renderTabs() {
@@ -113,10 +154,16 @@
     selectedReservePiece = null;
     queuedPremove = null;
     arrows = [];
-    resultBannerEl.hidden = true;
+    boardResultBannerEl.hidden = true;
+    promotionOverlayEl.hidden = true;
     renderTabs();
     renderVariantInfo();
     render();
+
+    // If user chose Black, AI (White) moves first
+    if (playerColor === 'b') {
+      triggerAiTurn(timeline[0]);
+    }
   }
 
   function getSquareFromPoint(clientX, clientY) {
@@ -124,10 +171,10 @@
     if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
       return null;
     }
-    const c = Math.floor(((clientX - rect.left) / rect.width) * SIZE);
-    const r = Math.floor(((clientY - rect.top) / rect.height) * SIZE);
-    if (r < 0 || r >= SIZE || c < 0 || c >= SIZE) return null;
-    return { r, c };
+    const vc = Math.floor(((clientX - rect.left) / rect.width) * SIZE);
+    const vr = Math.floor(((clientY - rect.top) / rect.height) * SIZE);
+    if (vr < 0 || vr >= SIZE || vc < 0 || vc >= SIZE) return null;
+    return toLogical(vr, vc);
   }
 
   function getHighlightedTargets(legalMoves) {
@@ -148,101 +195,87 @@
     return targets;
   }
 
-  function renderReserves(displayState, legalMoves) {
-    const v = window.VARIANTS[currentVariantId];
-    if (!v.hasReserve) {
-      reserveWhiteEl.hidden = true;
-      reserveBlackEl.hidden = true;
-      return;
-    }
+  function renderReserveTray(trayEl, labelEl, piecesEl, color, displayState, legalMoves) {
+    const isPlayer = color === playerColor;
+    labelEl.textContent = analysisMode
+      ? `${color === 'w' ? 'White' : 'Black'} Reserve`
+      : isPlayer
+      ? 'Your Reserve'
+      : 'AI Reserve';
 
-    reserveWhiteEl.hidden = false;
-    reserveBlackEl.hidden = false;
-
-    const canInteractWhite =
-      (analysisMode && displayState.turn === 'w') ||
-      (!analysisMode && isLive() && displayState.status === 'playing' && (displayState.turn === 'w' || aiBusy));
+    const canInteract =
+      (analysisMode && displayState.turn === color) ||
+      (!analysisMode && isLive() && displayState.status === 'playing' && isPlayer && (displayState.turn === playerColor || aiBusy));
 
     const canDeployTypes = new Set(legalMoves.filter(m => m.kind === 'drop').map(m => m.piece));
 
-    // White Reserve
-    reserveWhitePiecesEl.innerHTML = '';
-    if (displayState.reserves.w.length === 0) {
-      reserveWhitePiecesEl.innerHTML = '<span class="reserve-empty">All pieces deployed</span>';
-    } else {
-      displayState.reserves.w.forEach(type => {
-        const slot = document.createElement('div');
-        const enabled = canInteractWhite && (aiBusy || canDeployTypes.has(type));
-        slot.className = `reserve-slot${selectedReservePiece === type ? ' selected' : ''}${enabled ? '' : ' disabled'}`;
-        slot.innerHTML = renderPiece(type, 'w', currentPieceSet);
-        slot.title = `Drag or click to deploy ${type}`;
-
-        if (enabled) {
-          slot.addEventListener('pointerdown', e => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            arrows = [];
-            renderArrows();
-            startDrag(e, {
-              kind: 'drop',
-              pieceType: type,
-              color: 'w',
-              from: null,
-              originEl: slot
-            });
-          });
-        }
-        reserveWhitePiecesEl.appendChild(slot);
-      });
+    piecesEl.innerHTML = '';
+    if (displayState.reserves[color].length === 0) {
+      piecesEl.innerHTML = '<span class="reserve-empty">All pieces deployed</span>';
+      return;
     }
 
-    // Black Reserve (interactive in analysis mode when it's Black's turn)
-    reserveBlackPiecesEl.innerHTML = '';
-    if (displayState.reserves.b.length === 0) {
-      reserveBlackPiecesEl.innerHTML = '<span class="reserve-empty">All pieces deployed</span>';
-    } else {
-      const canInteractBlack = analysisMode && displayState.turn === 'b';
-      displayState.reserves.b.forEach(type => {
-        const slot = document.createElement('div');
-        const enabled = canInteractBlack && canDeployTypes.has(type);
-        slot.className = `reserve-slot${selectedReservePiece === type && displayState.turn === 'b' ? ' selected' : ''}${enabled ? '' : ' disabled'}`;
-        slot.innerHTML = renderPiece(type, 'b', currentPieceSet);
+    displayState.reserves[color].forEach(type => {
+      const slot = document.createElement('div');
+      const enabled = canInteract && (aiBusy || canDeployTypes.has(type));
+      const isSelected = selectedReservePiece === type && displayState.turn === color;
+      slot.className = `reserve-slot${isSelected ? ' selected' : ''}${enabled ? '' : ' disabled'}`;
+      slot.innerHTML = renderPiece(type, color, currentPiecePalette);
 
-        if (enabled) {
-          slot.addEventListener('pointerdown', e => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            arrows = [];
-            renderArrows();
-            startDrag(e, {
-              kind: 'drop',
-              pieceType: type,
-              color: 'b',
-              from: null,
-              originEl: slot
-            });
+      if (enabled) {
+        slot.addEventListener('pointerdown', e => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          arrows = [];
+          renderArrows();
+          startDrag(e, {
+            kind: 'drop',
+            pieceType: type,
+            color,
+            from: null,
+            originEl: slot
           });
-        }
-        reserveBlackPiecesEl.appendChild(slot);
-      });
+        });
+      }
+      piecesEl.appendChild(slot);
+    });
+  }
+
+  function renderReserves(displayState, legalMoves) {
+    const v = window.VARIANTS[currentVariantId];
+    if (!v.hasReserve) {
+      reserveTopEl.hidden = true;
+      reserveBottomEl.hidden = true;
+      return;
     }
+
+    reserveTopEl.hidden = false;
+    reserveBottomEl.hidden = false;
+
+    const topColor = flipped ? 'w' : 'b';
+    const bottomColor = flipped ? 'b' : 'w';
+
+    renderReserveTray(reserveTopEl, reserveTopLabelEl, reserveTopPiecesEl, topColor, displayState, legalMoves);
+    renderReserveTray(reserveBottomEl, reserveBottomLabelEl, reserveBottomPiecesEl, bottomColor, displayState, legalMoves);
   }
 
   function renderArrows() {
     const defs = arrowLayerEl.querySelector('defs').outerHTML;
+    const arrowStroke = ARROW_COLORS[currentArrowColor] || ARROW_COLORS.amber;
     let lines = '';
     for (const a of arrows) {
-      const x1 = a.from.c * 100 + 50;
-      const y1 = a.from.r * 100 + 50;
-      const x2 = a.to.c * 100 + 50;
-      const y2 = a.to.r * 100 + 50;
-      // Shorten slightly so arrowhead sits cleanly inside target square
+      const p1 = toVisual(a.from.r, a.from.c);
+      const p2 = toVisual(a.to.r, a.to.c);
+      const x1 = p1.vc * 100 + 50;
+      const y1 = p1.vr * 100 + 50;
+      const x2 = p2.vc * 100 + 50;
+      const y2 = p2.vr * 100 + 50;
       const dx = x2 - x1;
       const dy = y2 - y1;
       const len = Math.hypot(dx, dy);
       const ex = x2 - (dx / len) * 16;
       const ey = y2 - (dy / len) * 16;
-      lines += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="rgba(245, 158, 11, 0.85)" stroke-width="14" stroke-linecap="round" marker-end="url(#arrowhead)" />`;
+      lines += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${arrowStroke}" stroke-width="13" stroke-linecap="round" marker-end="url(#arrowhead)" />`;
     }
     arrowLayerEl.innerHTML = defs + lines;
   }
@@ -253,8 +286,9 @@
     const blackInCheck = isInCheck(displayState.board, 'b');
 
     boardEl.innerHTML = '';
-    for (let r = 0; r < SIZE; r++) {
-      for (let c = 0; c < SIZE; c++) {
+    for (let vr = 0; vr < SIZE; vr++) {
+      for (let vc = 0; vc < SIZE; vc++) {
+        const { r, c } = toLogical(vr, vc);
         const sq = document.createElement('div');
         const isLight = (r + c) % 2 === 0;
         sq.className = `square ${isLight ? 'light' : 'dark'}`;
@@ -288,13 +322,13 @@
           }
         }
 
-        if (c === 0) {
+        if (vc === 0) {
           const rankLabel = document.createElement('span');
           rankLabel.className = 'coord-rank';
           rankLabel.textContent = SIZE - r;
           sq.appendChild(rankLabel);
         }
-        if (r === SIZE - 1) {
+        if (vr === SIZE - 1) {
           const fileLabel = document.createElement('span');
           fileLabel.className = 'coord-file';
           fileLabel.textContent = FILES[c];
@@ -304,28 +338,7 @@
         if (piece) {
           const pWrap = document.createElement('div');
           pWrap.className = 'piece-wrap';
-          pWrap.innerHTML = renderPiece(piece.type, piece.color, currentPieceSet);
-
-          const canDragPiece =
-            (analysisMode && piece.color === displayState.turn) ||
-            (!analysisMode && isLive() && displayState.status === 'playing' && piece.color === 'w');
-
-          if (canDragPiece) {
-            pWrap.addEventListener('pointerdown', e => {
-              if (e.button !== 0) return;
-              // If clicking an enemy or friendly square that is a legal target (not applicable for friendly, handled on sq)
-              e.preventDefault();
-              arrows = [];
-              renderArrows();
-              startDrag(e, {
-                kind: 'move',
-                pieceType: piece.type,
-                color: piece.color,
-                from: { r, c },
-                originEl: pWrap
-              });
-            });
-          }
+          pWrap.innerHTML = renderPiece(piece.type, piece.color, currentPiecePalette);
           sq.appendChild(pWrap);
         }
 
@@ -340,24 +353,40 @@
           sq.appendChild(hint);
         }
 
-        // Click-to-move target fallback
+        // Whole-square drag & drop + click-to-move
+        const canDragPiece =
+          piece &&
+          ((analysisMode && piece.color === displayState.turn) ||
+            (!analysisMode && isLive() && displayState.status === 'playing' && piece.color === playerColor));
+
         sq.addEventListener('pointerdown', e => {
           if (e.button !== 0) return;
-          if (e.target.closest('.piece-wrap')) return; // handled by piece-wrap
           arrows = [];
           renderArrows();
-          if (queuedPremove) {
-            queuedPremove = null;
-            render();
+
+          if (targetMove && !aiBusy) {
+            attemptPlayerMove(targetMove);
             return;
           }
-          if (targetMove) {
-            executeMove(targetMove);
-          } else {
-            selectedSquare = null;
-            selectedReservePiece = null;
-            render();
+
+          if (canDragPiece) {
+            e.preventDefault();
+            startDrag(e, {
+              kind: 'move',
+              pieceType: piece.type,
+              color: piece.color,
+              from: { r, c },
+              originEl: sq.querySelector('.piece-wrap')
+            });
+            return;
           }
+
+          if (queuedPremove) {
+            queuedPremove = null;
+          }
+          selectedSquare = null;
+          selectedReservePiece = null;
+          render();
         });
 
         boardEl.appendChild(sq);
@@ -366,19 +395,69 @@
     renderArrows();
   }
 
-  function renderStatusAndControls(displayState) {
-    capturedWhiteEl.innerHTML = displayState.captured.w
-      .map(t => `<span class="captured-mini">${renderPiece(t, 'b', currentPieceSet)}</span>`)
-      .join('');
-    capturedBlackEl.innerHTML = displayState.captured.b
-      .map(t => `<span class="captured-mini">${renderPiece(t, 'w', currentPieceSet)}</span>`)
-      .join('');
+  function renderCapturedGroup(el, capturedTypes, capturedColor, advantage) {
+    const counts = {};
+    for (const t of capturedTypes) {
+      counts[t] = (counts[t] || 0) + 1;
+    }
 
-    labelBlackEl.textContent = analysisMode ? 'Black (Analysis)' : 'AI (Black)';
-    turnIndicatorEl.hidden = analysisMode || displayState.turn !== 'w' || displayState.status !== 'playing' || !isLive();
-    aiThinkingEl.hidden = !aiBusy;
+    let html = '';
+    for (const t of CAP_ORDER) {
+      if (!counts[t]) continue;
+      html += '<div class="captured-group">';
+      for (let i = 0; i < counts[t]; i++) {
+        html += `<span class="captured-mini">${renderPiece(t, capturedColor, currentPiecePalette)}</span>`;
+      }
+      html += '</div>';
+    }
+
+    if (advantage > 0) {
+      html += `<span class="material-adv">+${advantage}</span>`;
+    }
+    el.innerHTML = html;
+  }
+
+  function renderStatusAndControls(displayState) {
+    const wMat = displayState.captured.w.reduce((s, t) => s + (MAT_VALUES[t] || 0), 0);
+    const bMat = displayState.captured.b.reduce((s, t) => s + (MAT_VALUES[t] || 0), 0);
+    const diff = wMat - bMat;
+
+    const topColor = flipped ? 'w' : 'b';
+    const bottomColor = flipped ? 'b' : 'w';
+
+    // Top banner
+    dotTopEl.className = `dot ${topColor === 'w' ? 'dot-white' : 'dot-black'}`;
+    labelTopEl.textContent = analysisMode
+      ? `${topColor === 'w' ? 'White' : 'Black'} (Analysis)`
+      : topColor === playerColor
+      ? `You (${topColor === 'w' ? 'White' : 'Black'})`
+      : `AI (${topColor === 'w' ? 'White' : 'Black'})`;
+    turnTopEl.hidden = analysisMode || displayState.turn !== topColor || displayState.status !== 'playing' || !isLive() || topColor !== playerColor;
+    aiThinkingTopEl.hidden = !aiBusy || topColor === playerColor;
+    renderCapturedGroup(
+      capturedTopEl,
+      displayState.captured[topColor],
+      topColor === 'w' ? 'b' : 'w',
+      topColor === 'w' ? diff : -diff
+    );
+
+    // Bottom banner
+    dotBottomEl.className = `dot ${bottomColor === 'w' ? 'dot-white' : 'dot-black'}`;
+    labelBottomEl.textContent = analysisMode
+      ? `${bottomColor === 'w' ? 'White' : 'Black'} (Analysis)`
+      : bottomColor === playerColor
+      ? `You (${bottomColor === 'w' ? 'White' : 'Black'})`
+      : `AI (${bottomColor === 'w' ? 'White' : 'Black'})`;
+    turnBottomEl.hidden = analysisMode || displayState.turn !== bottomColor || displayState.status !== 'playing' || !isLive() || bottomColor !== playerColor;
+    aiThinkingBottomEl.hidden = !aiBusy || bottomColor === playerColor;
     premoveIndicatorEl.hidden = !queuedPremove;
     analysisIndicatorEl.hidden = !analysisMode;
+    renderCapturedGroup(
+      capturedBottomEl,
+      displayState.captured[bottomColor],
+      bottomColor === 'w' ? 'b' : 'w',
+      bottomColor === 'w' ? diff : -diff
+    );
 
     btnBack.disabled = viewIndex === 0 || aiBusy;
     btnForward.disabled = isLive() || aiBusy;
@@ -390,7 +469,7 @@
     } else if (!isLive()) {
       historyHintEl.textContent = 'Viewing past move — click Reset ⏭ to return to the live game.';
     } else {
-      historyHintEl.textContent = 'Drag & drop to move (or premove during AI turn). Right-click drag to draw arrows.';
+      historyHintEl.textContent = 'Drag any square with your piece to move (or premove). Right-click drag for arrows.';
     }
   }
 
@@ -401,8 +480,8 @@
       const tempState = cloneState(displayState);
       tempState.status = 'playing';
       legalMoves = getLegalMoves(tempState, displayState.turn);
-    } else if (isLive() && displayState.turn === 'w' && displayState.status === 'playing') {
-      legalMoves = getLegalMoves(displayState, 'w');
+    } else if (isLive() && displayState.turn === playerColor && displayState.status === 'playing') {
+      legalMoves = getLegalMoves(displayState, playerColor);
     }
 
     renderReserves(displayState, legalMoves);
@@ -410,7 +489,7 @@
     renderStatusAndControls(displayState);
   }
 
-  // Drag & Drop Engine
+  // Drag & Drop
   function startDrag(e, info) {
     const rect = boardEl.getBoundingClientRect();
     const squareSize = rect.width / SIZE;
@@ -432,13 +511,11 @@
     const dist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
     if (!dragState.active && dist > 5) {
       dragState.active = true;
-      dragState.originEl.classList.add('dragging');
-      dragGhostEl.innerHTML = renderPiece(dragState.pieceType, dragState.color, currentPieceSet);
+      dragGhostEl.innerHTML = renderPiece(dragState.pieceType, dragState.color, currentPiecePalette);
       dragGhostEl.style.width = `${dragState.squareSize}px`;
       dragGhostEl.style.height = `${dragState.squareSize}px`;
       dragGhostEl.hidden = false;
 
-      // Show legal targets while dragging
       if (dragState.kind === 'move') {
         selectedSquare = dragState.from;
         selectedReservePiece = null;
@@ -447,7 +524,7 @@
         selectedSquare = null;
       }
       render();
-      // Re-apply dragging class after render
+
       if (dragState.kind === 'move') {
         const sqEl = boardEl.querySelector(`.square[data-r="${dragState.from.r}"][data-c="${dragState.from.c}"] .piece-wrap`);
         if (sqEl) sqEl.classList.add('dragging');
@@ -481,7 +558,6 @@
     dragState = null;
 
     if (!wasActive) {
-      // Treat as click
       if (aiBusy) return;
       if (info.kind === 'drop') {
         selectedSquare = null;
@@ -507,9 +583,10 @@
 
     // Premove during AI's turn
     if (aiBusy && isLive() && !analysisMode) {
+      const homeRows = playerColor === 'w' ? [4, 5] : [0, 1];
       if (info.kind === 'move' && (info.from.r !== dropSq.r || info.from.c !== dropSq.c)) {
         queuedPremove = { kind: 'move', piece: info.pieceType, from: info.from, to: dropSq };
-      } else if (info.kind === 'drop' && (dropSq.r === 4 || dropSq.r === 5)) {
+      } else if (info.kind === 'drop' && homeRows.includes(dropSq.r)) {
         queuedPremove = { kind: 'drop', piece: info.pieceType, from: null, to: dropSq };
       }
       selectedSquare = null;
@@ -518,7 +595,6 @@
       return;
     }
 
-    // Normal or Analysis Move
     const displayState = getDisplayState();
     const checkState = cloneState(displayState);
     if (analysisMode) checkState.status = 'playing';
@@ -538,7 +614,7 @@
     });
 
     if (matched) {
-      executeMove(matched);
+      attemptPlayerMove(matched);
     } else {
       selectedSquare = null;
       selectedReservePiece = null;
@@ -546,8 +622,47 @@
     }
   }
 
+  function attemptPlayerMove(move) {
+    const displayState = getDisplayState();
+    const movingColor = displayState.turn;
+    const promoRow = movingColor === 'w' ? 0 : SIZE - 1;
+
+    if (move.kind === 'move' && move.piece === 'P' && move.to.r === promoRow && !move.promotion) {
+      showPromotionPicker(move, movingColor);
+      return;
+    }
+    executeMove(move);
+  }
+
+  function showPromotionPicker(move, color) {
+    promotionChoicesEl.innerHTML = '';
+    ['Q', 'R', 'B', 'N'].forEach(type => {
+      const btn = document.createElement('button');
+      btn.className = 'promo-btn';
+      btn.innerHTML = renderPiece(type, color, currentPiecePalette);
+      btn.title = `Promote to ${type}`;
+      btn.addEventListener('click', () => {
+        promotionOverlayEl.hidden = true;
+        executeMove({ ...move, promotion: type });
+      });
+      promotionChoicesEl.appendChild(btn);
+    });
+    promotionOverlayEl.hidden = false;
+  }
+
+  function playMoveAudio(move, nextState) {
+    if (nextState.status !== 'playing') {
+      Sound.playGameOver();
+    } else if (isInCheck(nextState.board, nextState.turn)) {
+      Sound.playCheck();
+    } else if (move.capture) {
+      Sound.playCapture();
+    } else {
+      Sound.playMove();
+    }
+  }
+
   function executeMove(move) {
-    // If in analysis mode and stepping from a past move, branch the timeline
     if (analysisMode && !isLive()) {
       timeline = timeline.slice(0, viewIndex + 1);
     }
@@ -561,81 +676,92 @@
     selectedSquare = null;
     selectedReservePiece = null;
 
+    playMoveAudio(move, nextState);
+
     if (nextState.status !== 'playing') {
       handleGameEnd(nextState);
       render();
       return;
     }
 
-    if (!analysisMode && nextState.turn === 'b') {
-      aiBusy = true;
-      render();
-      setTimeout(() => {
-        const aiMove = window.ChessAI.chooseMove(nextState, difficultyEl.value);
-        if (aiMove) {
-          const afterAi = makeMove(nextState, aiMove);
-          timeline.push(afterAi);
-          viewIndex = timeline.length - 1;
-
-          if (afterAi.status !== 'playing') {
-            aiBusy = false;
-            queuedPremove = null;
-            handleGameEnd(afterAi);
-            render();
-            return;
-          }
-
-          // Execute premove if still legal
-          if (queuedPremove) {
-            const pm = queuedPremove;
-            queuedPremove = null;
-            const legalWhite = getLegalMoves(afterAi, 'w');
-            const matchedPremove = legalWhite.find(m => {
-              if (pm.kind === 'drop') {
-                return m.kind === 'drop' && m.piece === pm.piece && m.to.r === pm.to.r && m.to.c === pm.to.c;
-              }
-              return (
-                m.kind === 'move' &&
-                m.from.r === pm.from.r &&
-                m.from.c === pm.from.c &&
-                m.to.r === pm.to.r &&
-                m.to.c === pm.to.c
-              );
-            });
-            aiBusy = false;
-            if (matchedPremove) {
-              executeMove(matchedPremove);
-              return;
-            }
-          }
-        }
-        aiBusy = false;
-        render();
-      }, 140);
+    if (!analysisMode && nextState.turn === getAiColor()) {
+      triggerAiTurn(nextState);
     } else {
       render();
     }
+  }
+
+  function triggerAiTurn(stateBeforeAi) {
+    aiBusy = true;
+    render();
+    setTimeout(() => {
+      const aiMove = window.ChessAI.chooseMove(stateBeforeAi, difficultyEl.value);
+      if (aiMove) {
+        const afterAi = makeMove(stateBeforeAi, aiMove);
+        timeline.push(afterAi);
+        viewIndex = timeline.length - 1;
+        playMoveAudio(aiMove, afterAi);
+
+        if (afterAi.status !== 'playing') {
+          aiBusy = false;
+          queuedPremove = null;
+          handleGameEnd(afterAi);
+          render();
+          return;
+        }
+
+        if (queuedPremove) {
+          const pm = queuedPremove;
+          queuedPremove = null;
+          const legalPlayer = getLegalMoves(afterAi, playerColor);
+          const matchedPremove = legalPlayer.find(m => {
+            if (pm.kind === 'drop') {
+              return m.kind === 'drop' && m.piece === pm.piece && m.to.r === pm.to.r && m.to.c === pm.to.c;
+            }
+            return (
+              m.kind === 'move' &&
+              m.from.r === pm.from.r &&
+              m.from.c === pm.from.c &&
+              m.to.r === pm.to.r &&
+              m.to.c === pm.to.c
+            );
+          });
+          aiBusy = false;
+          if (matchedPremove) {
+            executeMove(matchedPremove);
+            return;
+          }
+        }
+      }
+      aiBusy = false;
+      render();
+    }, 150);
   }
 
   function handleGameEnd(finalState) {
     analysisMode = true;
-    resultBannerEl.hidden = false;
+    boardResultBannerEl.hidden = false;
     if (finalState.status === 'checkmate') {
       resultTitleEl.textContent = 'Checkmate!';
       resultSubtitleEl.textContent =
-        (finalState.winner === 'w' ? 'White wins! ' : 'Black wins! ') +
-        'Step through moves or play both sides to analyze.';
+        (finalState.winner === 'w' ? 'White wins!' : 'Black wins!') +
+        ' · You can now step through moves or play both sides.';
     } else {
       resultTitleEl.textContent = 'Stalemate — Draw';
-      resultSubtitleEl.textContent = 'Step through moves or play both sides to analyze.';
+      resultSubtitleEl.textContent = 'You can now step through moves or play both sides.';
     }
     clearTimeout(resultTimer);
     resultTimer = setTimeout(() => {
-      resultBannerEl.hidden = true;
-    }, 6500);
+      boardResultBannerEl.hidden = true;
+    }, 3800);
   }
 
-  // Right-click arrow drawing (arrows only, no red squares)
+  boardResultBannerEl.addEventListener('click', () => {
+    clearTimeout(resultTimer);
+    boardResultBannerEl.hidden = true;
+  });
+
+  // Right-click arrows (no red squares)
   boardWrapperEl.addEventListener('contextmenu', e => e.preventDefault());
   boardWrapperEl.addEventListener('pointerdown', e => {
     if (e.button !== 2) return;
@@ -668,7 +794,7 @@
     arrowStart = null;
   });
 
-  // History Navigation Buttons
+  // History Controls
   btnBack.addEventListener('click', () => {
     if (aiBusy || viewIndex === 0) return;
     viewIndex--;
@@ -693,10 +819,23 @@
     render();
   });
 
-  // Theme & Piece Set Selectors
-  pieceSetEl.addEventListener('change', () => {
-    currentPieceSet = pieceSetEl.value;
+  // Top Bar Controls
+  playSideEl.addEventListener('change', () => {
+    if (aiBusy) return;
+    playerColor = playSideEl.value;
+    flipped = playerColor === 'b';
+    startNewGame();
+  });
+
+  btnFlip.addEventListener('click', () => {
+    flipped = !flipped;
     render();
+  });
+
+  btnSound.addEventListener('click', () => {
+    const next = !Sound.isEnabled();
+    Sound.setEnabled(next);
+    btnSound.textContent = next ? '🔊' : '🔇';
   });
 
   boardThemeEl.addEventListener('change', () => {
@@ -704,18 +843,20 @@
     document.body.setAttribute('data-board-theme', currentBoardTheme);
   });
 
+  piecePaletteEl.addEventListener('change', () => {
+    currentPiecePalette = piecePaletteEl.value;
+    render();
+  });
+
+  arrowColorEl.addEventListener('change', () => {
+    currentArrowColor = arrowColorEl.value;
+    document.documentElement.style.setProperty('--arrow-color', ARROW_COLORS[currentArrowColor]);
+    renderArrows();
+  });
+
   btnRestart.addEventListener('click', () => {
     if (aiBusy) return;
     startNewGame();
-  });
-
-  btnPlayAgain.addEventListener('click', () => {
-    startNewGame();
-  });
-
-  btnDismissResult.addEventListener('click', () => {
-    clearTimeout(resultTimer);
-    resultBannerEl.hidden = true;
   });
 
   startNewGame();

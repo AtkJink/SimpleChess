@@ -2,24 +2,24 @@ window.VARIANTS = {
   pocket: {
     id: 'pocket',
     name: 'Pocket Chess',
-    shortSub: '6×6 Compressed',
+    shortSub: '6×6 Los Alamos',
     tag: '6×6 · Classic',
-    tagline: 'Traditional chess distilled to 36 squares and 12 pieces per side.',
+    tagline: 'True symmetric 6×6 chess (Los Alamos layout) — fast, balanced, and zero opening bias.',
     rules: [
-      'Played on a 6×6 board with King, Queen, 2 Rooks, 1 Bishop, 1 Knight, and 6 Pawns.',
-      'Pawns move 1 square forward (no 2-square opening jump) and promote to a Queen on the back rank.',
+      'Played on a 6×6 board with King, Queen, 2 Rooks, 2 Knights, and 6 Pawns (symmetric back rank).',
+      'Pawns move 1 square forward (no 2-square opening jump) and promote to Q, R, B, or N on the back rank.',
       'No castling or en passant — action starts immediately.',
       'Win by Checkmate (stalemate is a draw).'
     ],
     rationale:
-      'Cuts board size by 44% and removes 4 pieces per side, slashing calculation overload while keeping every classic tactic (pins, forks, skewers, endgames).',
+      'Removing Bishops for the symmetric R-N-Q-K-N-R setup eliminates early diagonal bias while cutting board size by 44% and keeping rich tactical endgames.',
     hasReserve: false,
     isEvolution: false,
     setup: () => ({
-      blackBack: ['R', 'N', 'Q', 'K', 'B', 'R'],
+      blackBack: ['R', 'N', 'Q', 'K', 'N', 'R'],
       blackPawns: ['P', 'P', 'P', 'P', 'P', 'P'],
       whitePawns: ['P', 'P', 'P', 'P', 'P', 'P'],
-      whiteBack: ['R', 'N', 'Q', 'K', 'B', 'R'],
+      whiteBack: ['R', 'N', 'Q', 'K', 'N', 'R'],
       reserve: []
     })
   },
@@ -34,7 +34,7 @@ window.VARIANTS = {
       'Each side starts with only a King and 4 Pawns on the board, plus [Queen, Rook, Bishop, Knight] in Reserve.',
       'On your turn, either MOVE a piece on the board, OR DRAG/DROP a piece from your Reserve onto any empty square in your back 2 ranks.',
       'Deployed pieces cannot put the enemy King directly in check on the turn they enter (though they can block a check).',
-      'Pawns promote to a Queen on the back rank. Win by Checkmate.'
+      'Pawns promote to Q, R, B, or N on the back rank. Win by Checkmate.'
     ],
     rationale:
       'Directly preserves the "build early, cash in late" arc without 20-move opening theory. Every turn is a tempo vs. greed puzzle: develop pawns for space, or drop your heavy pieces?',
@@ -54,11 +54,11 @@ window.VARIANTS = {
     name: 'Evolution Chess',
     shortSub: 'Capture to Level Up',
     tag: '6×6 · Escalation',
-    tagline: 'Start with a low-power army — every capture upgrades the capturing piece.',
+    tagline: 'Start with a low-power army (no Queen, no Rooks) — every capture upgrades the capturing piece.',
     rules: [
       'Both sides start with NO Queen and NO Rooks: just King, 2 Knights, 2 Bishops, and 6 Pawns.',
       'Whenever a piece makes a capture, it immediately evolves up 1 tier: Pawn → Knight → Bishop → Rook → Queen.',
-      'Pawns reaching the back rank without capturing still promote to a Queen.',
+      'Pawns reaching the back rank without capturing promote to Q, R, B, or N.',
       'Win by Checkmate.'
     ],
     rationale:
