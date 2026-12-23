@@ -3,143 +3,170 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SimpleChess — Variant Lab</title>
+  <title>SimpleChess</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+
   <div class="app-shell">
     <header class="top-bar">
-      <div class="brand">
-        <span class="brand-icon" aria-hidden="true">♔</span>
-        <div>
-          <h1>SimpleChess <span class="badge">Variant Lab</span></h1>
-          <p class="subtitle">3 playable 6×6 prototypes · Drag &amp; drop, premoves, arrows &amp; post-game analysis</p>
-        </div>
+      <div class="brand" id="brand-home" title="Return to Menu">
+        <span class="brand-icon" id="brand-logo" aria-hidden="true"></span>
+        <h1 class="brand-title">SimpleChess</h1>
       </div>
+
       <div class="controls-bar">
-        <label class="control-group">
-          <span>Opponent</span>
-          <select id="game-mode">
-            <option value="easy">AI: Easy</option>
-            <option value="medium" selected>AI: Medium</option>
-            <option value="hard">AI: Hard</option>
-            <option value="local2p">2 Players (Local)</option>
-          </select>
-        </label>
-        <label class="control-group" id="play-side-group">
-          <span>Play As</span>
-          <select id="play-side">
-            <option value="w" selected>White</option>
-            <option value="b">Black</option>
-          </select>
-        </label>
-        <button id="btn-restart" class="btn btn-primary">New Game</button>
+        <button id="btn-visual-lab" class="btn btn-secondary">Visual Lab</button>
+        <div id="game-controls" class="game-controls" hidden>
+          <button id="btn-to-menu" class="btn btn-secondary">← Menu</button>
+          <label class="control-group">
+            <span>Opponent</span>
+            <select id="game-mode">
+              <option value="easy">AI: Easy</option>
+              <option value="medium" selected>AI: Medium</option>
+              <option value="hard">AI: Hard</option>
+              <option value="local2p">2 Players (Local)</option>
+            </select>
+          </label>
+          <label class="control-group" id="play-side-group">
+            <span>Play As</span>
+            <select id="play-side">
+              <option value="w" selected>White</option>
+              <option value="b">Black</option>
+            </select>
+          </label>
+          <button id="btn-restart" class="btn btn-primary">New Game</button>
+        </div>
       </div>
     </header>
 
-    <nav class="variant-tabs" id="variant-tabs" aria-label="Chess Variants">
-      <!-- Populated by app.js -->
-    </nav>
+    <!-- Temporary Visual Lab for sifting through Menu, Background & Logo options -->
+    <section id="visual-lab-bar" class="visual-lab-bar" hidden>
+      <div class="lab-bar-inner">
+        <label class="lab-field">
+          <span>Menu Layout</span>
+          <select id="lab-menu-layout">
+            <option value="bento" selected>1. Bento Dashboard</option>
+            <option value="arcade">2. Centered Arcade Hub</option>
+            <option value="sidebar">3. Sidebar + Main Stage</option>
+            <option value="split">4. Split Hero + Board Preview</option>
+            <option value="stack">5. Minimalist Card Stack</option>
+          </select>
+        </label>
+        <label class="lab-field">
+          <span>Background</span>
+          <select id="lab-bg-style"></select>
+        </label>
+        <label class="lab-field">
+          <span>Logo</span>
+          <select id="lab-logo-style"></select>
+        </label>
+        <button id="btn-close-vlab" class="btn btn-secondary btn-sm">Done</button>
+      </div>
+    </section>
 
-    <main class="workspace">
-      <section class="board-column">
-        <div class="player-banner" id="banner-top">
-          <div class="player-info">
-            <span class="dot" id="dot-top"></span>
-            <span class="player-name" id="label-top">AI (Black)</span>
-            <span class="turn-pill" id="turn-top" hidden>Turn</span>
-            <span class="status-pill" id="ai-thinking-top" hidden>Thinking…</span>
+    <!-- Precursor Home Menu -->
+    <section id="home-menu" class="home-menu"></section>
+
+    <!-- Game View -->
+    <div id="game-view" hidden>
+      <nav class="variant-tabs" id="variant-tabs" aria-label="Chess Variants"></nav>
+
+      <main class="workspace">
+        <section class="board-column">
+          <div class="player-banner" id="banner-top">
+            <div class="player-info">
+              <span class="dot" id="dot-top"></span>
+              <span class="player-name" id="label-top">AI (Black)</span>
+              <span class="turn-pill" id="turn-top" hidden>Turn</span>
+              <span class="status-pill" id="ai-thinking-top" hidden>Thinking…</span>
+            </div>
+            <div class="captured-row" id="captured-top"></div>
           </div>
-          <div class="captured-row" id="captured-top"></div>
-        </div>
 
-        <div class="board-wrapper" id="board-wrapper">
-          <div class="board" id="board" role="grid" aria-label="Chessboard"></div>
-          <svg class="arrow-layer" id="arrow-layer" viewBox="0 0 600 600" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <marker id="arrowhead" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
-                <polygon points="0 0, 4 2, 0 4" fill="#10b981" />
-              </marker>
-            </defs>
-          </svg>
+          <div class="board-wrapper" id="board-wrapper">
+            <div class="board" id="board" role="grid" aria-label="Chessboard"></div>
+            <svg class="arrow-layer" id="arrow-layer" viewBox="0 0 600 600" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <marker id="arrowhead" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
+                  <polygon points="0 0, 4 2, 0 4" fill="#10b981" />
+                </marker>
+              </defs>
+            </svg>
 
-          <!-- Across-the-board Game Over Banner (auto-hides) -->
-          <div class="board-result-banner" id="board-result-banner" hidden>
-            <strong id="result-title">Checkmate!</strong>
-            <span id="result-subtitle">White wins the game.</span>
-          </div>
+            <div class="board-result-banner" id="board-result-banner" hidden>
+              <strong id="result-title">Checkmate!</strong>
+              <span id="result-subtitle">White wins the game.</span>
+            </div>
 
-          <!-- Pawn Promotion Picker -->
-          <div class="promotion-overlay" id="promotion-overlay" hidden>
-            <div class="promotion-card">
-              <span class="promotion-label">Promote Pawn</span>
-              <div class="promotion-choices" id="promotion-choices"></div>
+            <div class="promotion-overlay" id="promotion-overlay" hidden>
+              <div class="promotion-card">
+                <span class="promotion-label">Promote Pawn</span>
+                <div class="promotion-choices" id="promotion-choices"></div>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="player-banner" id="banner-bottom">
-          <div class="player-info">
-            <span class="dot" id="dot-bottom"></span>
-            <span class="player-name" id="label-bottom">You (White)</span>
-            <span class="turn-pill" id="turn-bottom" hidden>Your Turn</span>
-            <span class="status-pill" id="ai-thinking-bottom" hidden>Thinking…</span>
-            <span class="premove-pill" id="premove-indicator" hidden>Premove Ready</span>
-            <span class="analysis-pill" id="analysis-indicator" hidden>Sandbox (Both Sides)</span>
-          </div>
-          <div class="captured-row" id="captured-bottom"></div>
-        </div>
-
-        <!-- Only player's own reserve is shown below the board so opponent's reserve stays hidden and board never shifts -->
-        <div id="reserve-bottom" class="reserve-tray" hidden>
-          <span class="reserve-label" id="reserve-bottom-label">Your Reserve</span>
-          <div class="reserve-pieces" id="reserve-bottom-pieces"></div>
-        </div>
-      </section>
-
-      <aside class="info-column">
-        <div class="panel">
-          <div class="panel-header">
-            <h3>Move Controls</h3>
-            <span class="move-count" id="move-count">Move 0 / 0</span>
-          </div>
-          <div class="history-controls">
-            <button id="btn-back" class="btn btn-secondary" title="Step back one move">◀ Undo</button>
-            <button id="btn-forward" class="btn btn-secondary" title="Step forward one move">Forward ▶</button>
-            <button id="btn-reset-view" class="btn btn-secondary" title="Jump back to current position">Reset ⏭</button>
-          </div>
-          <p class="history-hint" id="history-hint">
-            Drag any square with your piece to move. Right-click drag to draw arrows.
-          </p>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <h2 id="variant-title">Variant Name</h2>
-            <span class="tag" id="variant-tag">6×6</span>
-          </div>
-          <p class="variant-tagline" id="variant-tagline"></p>
-
-          <div class="design-block">
-            <h3>How to Play</h3>
-            <ul id="variant-rules"></ul>
+          <div class="player-banner" id="banner-bottom">
+            <div class="player-info">
+              <span class="dot" id="dot-bottom"></span>
+              <span class="player-name" id="label-bottom">You (White)</span>
+              <span class="turn-pill" id="turn-bottom" hidden>Your Turn</span>
+              <span class="status-pill" id="ai-thinking-bottom" hidden>Thinking…</span>
+              <span class="premove-pill" id="premove-indicator" hidden>Premove Ready</span>
+              <span class="analysis-pill" id="analysis-indicator" hidden>Sandbox (Both Sides)</span>
+            </div>
+            <div class="captured-row" id="captured-bottom"></div>
           </div>
 
-          <div class="design-block">
-            <h3>Why It Works (Skill &amp; Pacing)</h3>
-            <p id="variant-rationale"></p>
+          <div id="reserve-bottom" class="reserve-tray" hidden>
+            <span class="reserve-label" id="reserve-bottom-label">Your Reserve</span>
+            <div class="reserve-pieces" id="reserve-bottom-pieces"></div>
           </div>
-        </div>
-      </aside>
-    </main>
+        </section>
+
+        <aside class="info-column">
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Move Controls</h3>
+              <span class="move-count" id="move-count">Move 0 / 0</span>
+            </div>
+            <div class="history-controls">
+              <button id="btn-back" class="btn btn-secondary" title="Step back one move">◀ Undo</button>
+              <button id="btn-forward" class="btn btn-secondary" title="Step forward one move">Forward ▶</button>
+              <button id="btn-reset-view" class="btn btn-secondary" title="Jump back to current position">Reset ⏭</button>
+            </div>
+            <p class="history-hint" id="history-hint">
+              Drag any square with your piece to move. Right-click drag to draw arrows.
+            </p>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2 id="variant-title">Variant Name</h2>
+              <span class="tag" id="variant-tag">6×6</span>
+            </div>
+            <div class="design-block">
+              <h3>How to Play</h3>
+              <ul id="variant-rules"></ul>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
   </div>
 
   <!-- Floating Drag Ghost -->
   <div id="drag-ghost" class="drag-ghost" hidden></div>
 
+  <!-- Placeholder Notice Toast -->
+  <div id="menu-toast" class="menu-toast" hidden></div>
+
   <script src="js/variants.js"></script>
   <script src="js/pieces.js"></script>
   <script src="js/sound.js"></script>
+  <script src="js/visuals.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/app.js"></script>
