@@ -18,18 +18,19 @@
       </div>
       <div class="controls-bar">
         <label class="control-group">
+          <span>Opponent</span>
+          <select id="game-mode">
+            <option value="easy">AI: Easy</option>
+            <option value="medium" selected>AI: Medium</option>
+            <option value="hard">AI: Hard</option>
+            <option value="local2p">2 Players (Local)</option>
+          </select>
+        </label>
+        <label class="control-group" id="play-side-group">
           <span>Play As</span>
           <select id="play-side">
             <option value="w" selected>White</option>
             <option value="b">Black</option>
-          </select>
-        </label>
-        <label class="control-group">
-          <span>AI</span>
-          <select id="ai-difficulty">
-            <option value="easy">Easy</option>
-            <option value="medium" selected>Medium</option>
-            <option value="hard">Hard</option>
           </select>
         </label>
         <label class="control-group">
@@ -44,33 +45,7 @@
             <option value="bubblegum">Bubblegum Pop</option>
           </select>
         </label>
-        <label class="control-group">
-          <span>Pieces</span>
-          <select id="piece-palette">
-            <optgroup label="Classic">
-              <option value="ivoryCharcoal" selected>Ivory &amp; Charcoal</option>
-              <option value="creamEspresso">Cream &amp; Espresso</option>
-              <option value="frostMidnight">Frost &amp; Midnight</option>
-            </optgroup>
-            <optgroup label="Obscure">
-              <option value="mintPlum">Mint &amp; Plum</option>
-              <option value="goldCrimson">Gold &amp; Crimson</option>
-              <option value="cyanCoral">Cyan &amp; Coral</option>
-            </optgroup>
-          </select>
-        </label>
-        <label class="control-group">
-          <span>Arrows</span>
-          <select id="arrow-color">
-            <option value="amber" selected>Amber</option>
-            <option value="sky">Sky Blue</option>
-            <option value="emerald">Emerald</option>
-            <option value="rose">Rose</option>
-            <option value="violet">Violet</option>
-          </select>
-        </label>
-        <button id="btn-flip" class="btn btn-secondary" title="Flip board orientation">⇅ Flip</button>
-        <button id="btn-sound" class="btn btn-secondary" title="Toggle sound effects">🔊</button>
+        <button id="btn-piece-lab" class="btn btn-secondary">Piece Lab</button>
         <button id="btn-restart" class="btn btn-primary">New Game</button>
       </div>
     </header>
@@ -101,7 +76,7 @@
           <svg class="arrow-layer" id="arrow-layer" viewBox="0 0 600 600" preserveAspectRatio="none" aria-hidden="true">
             <defs>
               <marker id="arrowhead" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
-                <polygon points="0 0, 4 2, 0 4" fill="var(--arrow-color, rgba(245, 158, 11, 0.55))" />
+                <polygon points="0 0, 4 2, 0 4" fill="#10b981" />
               </marker>
             </defs>
           </svg>
@@ -140,6 +115,16 @@
       </section>
 
       <aside class="info-column">
+        <!-- Collapsible Piece Design Lab -->
+        <div class="panel piece-lab-panel" id="piece-lab-panel" hidden>
+          <div class="panel-header">
+            <h3>Piece Design Lab</h3>
+            <button id="btn-close-lab" class="btn btn-secondary btn-sm">Close</button>
+          </div>
+          <p class="lab-sub">Click any design to preview it live on the board (both White &amp; Black).</p>
+          <div id="piece-lab-rows" class="piece-lab-rows"></div>
+        </div>
+
         <div class="panel">
           <div class="panel-header">
             <h3>Move Controls</h3>
@@ -151,7 +136,7 @@
             <button id="btn-reset-view" class="btn btn-secondary" title="Jump back to current position">Reset ⏭</button>
           </div>
           <p class="history-hint" id="history-hint">
-            Drag &amp; drop any square with your piece to move. Right-click drag to draw arrows.
+            Drag any square with your piece to move. Right-click drag to draw arrows.
           </p>
         </div>
 

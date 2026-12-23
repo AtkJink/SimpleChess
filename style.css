@@ -14,7 +14,6 @@
   --sq-selected: rgba(246, 246, 105, 0.65);
   --sq-last: rgba(246, 246, 105, 0.45);
   --sq-premove: rgba(239, 68, 68, 0.48);
-  --arrow-color: rgba(245, 158, 11, 0.55);
   --danger: #ef4444;
   --success: #22c55e;
   --radius: 12px;
@@ -155,6 +154,10 @@ body {
   color: var(--muted);
 }
 
+.control-group[hidden] {
+  display: none;
+}
+
 select {
   background: var(--surface);
   color: var(--text);
@@ -173,6 +176,11 @@ select {
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.btn-sm {
+  padding: 4px 10px;
+  font-size: 0.78rem;
 }
 
 .btn:active:not(:disabled) {
@@ -288,7 +296,7 @@ select {
 }
 
 .dot-white {
-  background: #f8fafc;
+  background: #ffffff;
   border: 1px solid #94a3b8;
 }
 
@@ -331,11 +339,11 @@ select {
   border: 1px solid rgba(168, 85, 247, 0.35);
 }
 
-/* Chess.com style grouped captured pieces + material delta */
+/* Chess.com style tightly overlapped captured pieces + material delta */
 .captured-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-height: 24px;
 }
 
@@ -345,21 +353,21 @@ select {
 }
 
 .captured-mini {
-  width: 21px;
-  height: 21px;
+  width: 22px;
+  height: 22px;
   display: inline-block;
-  margin-left: -7px;
-  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.55));
+  position: relative;
+  filter: drop-shadow(0 0 1.2px rgba(255, 255, 255, 0.65));
 }
 
-.captured-mini:first-child {
-  margin-left: 0;
+.captured-mini:not(:first-child) {
+  margin-left: -12px;
 }
 
 .material-adv {
   font-size: 0.78rem;
   font-weight: 700;
-  color: var(--muted);
+  color: var(--text);
   background: var(--surface-2);
   border: 1px solid var(--border);
   padding: 1px 6px;
@@ -458,6 +466,7 @@ select {
   cursor: default;
 }
 
+/* Solid arrows inside a uniform-opacity SVG layer so crossing arrows never double-darken */
 .arrow-layer {
   position: absolute;
   inset: 0;
@@ -465,6 +474,7 @@ select {
   height: 100%;
   pointer-events: none;
   z-index: 5;
+  opacity: 0.56;
 }
 
 .square {
@@ -730,6 +740,10 @@ select {
   padding: 16px 18px;
 }
 
+.panel[hidden] {
+  display: none;
+}
+
 .panel-header {
   display: flex;
   align-items: center;
@@ -806,6 +820,58 @@ select {
 .history-hint {
   font-size: 0.78rem;
   color: var(--muted);
+}
+
+/* Piece Lab */
+.lab-sub {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.piece-lab-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.lab-piece-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+  min-width: 58px;
+}
+
+.lab-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lab-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 4px;
+  cursor: pointer;
+}
+
+.lab-btn.active {
+  border-color: var(--accent);
+  background: rgba(79, 156, 249, 0.18);
 }
 
 @media (max-width: 880px) {

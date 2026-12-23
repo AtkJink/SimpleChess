@@ -54,22 +54,22 @@ window.VARIANTS = {
     name: 'Evolution Chess',
     shortSub: 'Capture to Level Up',
     tag: '6×6 · Escalation',
-    tagline: 'Start with a low-power army (no Queen, no Rooks) — every capture upgrades the capturing piece.',
+    tagline: 'Start with a Queen but no Rooks — every capture upgrades the capturing piece.',
     rules: [
-      'Both sides start with NO Queen and NO Rooks: just King, 2 Knights, 2 Bishops, and 6 Pawns.',
+      'Both sides start with King, Queen, 2 Knights, 2 Bishops, and 6 Pawns (no Rooks).',
       'Whenever a piece makes a capture, it immediately evolves up 1 tier: Pawn → Knight → Bishop → Rook → Queen.',
-      'Pawns reaching the back rank without capturing promote to Q, R, B, or N.',
-      'Win by Checkmate.'
+      'Your Queen cannot evolve further, making her both your strongest attacker and a high-stakes sacrifice.',
+      'Pawns reaching the back rank without capturing promote to Q, R, B, or N. Win by Checkmate.'
     ],
     rationale:
-      'Solves early-game overwhelm (no Queen snipes on move 3) while creating an explosive late game. You must "build" your heavy pieces by setting up captures and denying your opponent upgrades.',
+      'Combines an immediate focal piece (the Queen) with an escalating army: losing your Queen is painful, yet sacrificing her to feed captures to your Knights and Bishops creates dynamic comebacks.',
     hasReserve: false,
     isEvolution: true,
     setup: () => ({
-      blackBack: ['N', 'B', null, 'K', 'B', 'N'],
+      blackBack: ['N', 'B', 'Q', 'K', 'B', 'N'],
       blackPawns: ['P', 'P', 'P', 'P', 'P', 'P'],
       whitePawns: ['P', 'P', 'P', 'P', 'P', 'P'],
-      whiteBack: ['N', 'B', null, 'K', 'B', 'N'],
+      whiteBack: ['N', 'B', 'Q', 'K', 'B', 'N'],
       reserve: []
     })
   }

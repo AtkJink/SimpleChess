@@ -1,23 +1,14 @@
 (() => {
   const { SIZE, FILES, createGame, cloneState, isInCheck, getLegalMoves, makeMove } = window.ChessEngine;
-  const { renderPiece } = window.ChessPieces;
+  const { PIECE_DESIGNS, setDesign, getDesign, renderPiece } = window.ChessPieces;
   const Sound = window.ChessSound;
-
-  const ARROW_COLORS = {
-    amber: 'rgba(245, 158, 11, 0.55)',
-    sky: 'rgba(56, 189, 248, 0.55)',
-    emerald: 'rgba(52, 211, 153, 0.55)',
-    rose: 'rgba(244, 63, 94, 0.55)',
-    violet: 'rgba(167, 139, 250, 0.55)'
-  };
 
   const MAT_VALUES = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
   const CAP_ORDER = ['P', 'N', 'B', 'R', 'Q'];
 
   let currentVariantId = 'pocket';
-  let currentPiecePalette = 'ivoryCharcoal';
   let currentBoardTheme = 'slate';
-  let currentArrowColor = 'amber';
+  let gameMode = 'medium'; // 'easy' | 'medium' | 'hard' | 'local2p'
   let playerColor = 'w';
   let flipped = false;
 
@@ -42,13 +33,14 @@
   const arrowLayerEl = document.getElementById('arrow-layer');
   const dragGhostEl = document.getElementById('drag-ghost');
 
+  const gameModeEl = document.getElementById('game-mode');
+  const playSideGroupEl = document.getElementById('play-side-group');
   const playSideEl = document.getElementById('play-side');
-  const difficultyEl = document.getElementById('ai-difficulty');
   const boardThemeEl = document.getElementById('board-theme');
-  const piecePaletteEl = document.getElementById('piece-palette');
-  const arrowColorEl = document.getElementById('arrow-color');
-  const btnFlip = document.getElementById('btn-flip');
-  const btnSound = document.getElementById('btn-sound');
+  const btnPieceLab = document.getElementById('btn-piece-lab');
+  const btnCloseLab = document.getElementById('btn-close-lab');
+  const pieceLabPanelEl = document.getElementById('piece-lab-panel');
+  const pieceLabRowsEl = document.getElementById('piece-lab-rows');
   const btnRestart = document.getElementById('btn-restart');
 
   const btnBack = document.getElementById('btn-back');
@@ -99,6 +91,10 @@
     return viewIndex === timeline.length - 1;
   }
 
+  function isLocal2P() {
+    return gameMode === 'local2p';
+  }
+
   function getAiColor() {
     return playerColor === 'w' ? 'b' : 'w';
   }
@@ -144,6 +140,47 @@
     variantRationaleEl.textContent = v.rationale;
   }
 
+  function renderPieceLab() {
+    const order = [
+      { type: 'B', label: 'Bishop' },
+      { type: 'Q', label: 'Queen' },
+      { type: 'N', label: 'Knight' },
+      { type: 'R', label: 'Rook' },
+      { type: 'K', label: 'King' },
+      { type: 'P', label: 'Pawn' }
+    ];
+    pieceLabRowsEl.innerHTML = '';
+    for (const item of order) {
+      const row = document.createElement('div');
+      row.className = 'lab-row';
+      const label = document.createElement('span');
+      label.className = 'lab-piece-name';
+      label.textContent = item.label;
+      row.appendChild(label);
+
+      const opts = document.createElement('div');
+      opts.className = 'lab-options';
+      for (const design of PIECE_DESIGNS[item.type]) {
+        const btn = document.createElement('button');
+        btn.className = `lab-btn${getDesign(item.type) === design.id ? ' active' : ''}`;
+        btn.title = design.name;
+        btn.innerHTML = `<svg viewBox="0 0 45 45" class="piece-svg">${design.svg({
+          fill: '#3f4756',
+          stroke: '#0f172a',
+          detail: '#cbd5e1'
+        })}</svg>`;
+        btn.addEventListener('click', () => {
+          setDesign(item.type, design.id);
+          renderPieceLab();
+          render();
+        });
+        opts.appendChild(btn);
+      }
+      row.appendChild(opts);
+      pieceLabRowsEl.appendChild(row);
+    }
+  }
+
   function startNewGame() {
     clearTimeout(resultTimer);
     timeline = [createGame(currentVariantId)];
@@ -156,12 +193,12 @@
     arrows = [];
     boardResultBannerEl.hidden = true;
     promotionOverlayEl.hidden = true;
+    playSideGroupEl.hidden = isLocal2P();
     renderTabs();
     renderVariantInfo();
     render();
 
-    // If user chose Black, AI (White) moves first
-    if (playerColor === 'b') {
+    if (!isLocal2P() && playerColor === 'b') {
       triggerAiTurn(timeline[0]);
     }
   }
@@ -196,16 +233,18 @@
   }
 
   function renderReserveTray(trayEl, labelEl, piecesEl, color, displayState, legalMoves) {
-    const isPlayer = color === playerColor;
-    labelEl.textContent = analysisMode
-      ? `${color === 'w' ? 'White' : 'Black'} Reserve`
-      : isPlayer
-      ? 'Your Reserve'
-      : 'AI Reserve';
+    if (analysisMode) {
+      labelEl.textContent = `${color === 'w' ? 'White' : 'Black'} Reserve`;
+    } else if (isLocal2P()) {
+      labelEl.textContent = `${color === 'w' ? 'White' : 'Black'} Reserve`;
+    } else {
+      labelEl.textContent = color === playerColor ? 'Your Reserve' : 'AI Reserve';
+    }
 
     const canInteract =
       (analysisMode && displayState.turn === color) ||
-      (!analysisMode && isLive() && displayState.status === 'playing' && isPlayer && (displayState.turn === playerColor || aiBusy));
+      (isLocal2P() && isLive() && displayState.status === 'playing' && displayState.turn === color) ||
+      (!analysisMode && !isLocal2P() && isLive() && displayState.status === 'playing' && color === playerColor && (displayState.turn === playerColor || aiBusy));
 
     const canDeployTypes = new Set(legalMoves.filter(m => m.kind === 'drop').map(m => m.piece));
 
@@ -220,7 +259,7 @@
       const enabled = canInteract && (aiBusy || canDeployTypes.has(type));
       const isSelected = selectedReservePiece === type && displayState.turn === color;
       slot.className = `reserve-slot${isSelected ? ' selected' : ''}${enabled ? '' : ' disabled'}`;
-      slot.innerHTML = renderPiece(type, color, currentPiecePalette);
+      slot.innerHTML = renderPiece(type, color);
 
       if (enabled) {
         slot.addEventListener('pointerdown', e => {
@@ -261,7 +300,6 @@
 
   function renderArrows() {
     const defs = arrowLayerEl.querySelector('defs').outerHTML;
-    const arrowStroke = ARROW_COLORS[currentArrowColor] || ARROW_COLORS.amber;
     let lines = '';
     for (const a of arrows) {
       const p1 = toVisual(a.from.r, a.from.c);
@@ -275,7 +313,8 @@
       const len = Math.hypot(dx, dy);
       const ex = x2 - (dx / len) * 16;
       const ey = y2 - (dy / len) * 16;
-      lines += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${arrowStroke}" stroke-width="13" stroke-linecap="round" marker-end="url(#arrowhead)" />`;
+      // Solid emerald stroke; #arrow-layer opacity handles translucency uniformly
+      lines += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="#10b981" stroke-width="13" stroke-linecap="round" marker-end="url(#arrowhead)" />`;
     }
     arrowLayerEl.innerHTML = defs + lines;
   }
@@ -338,7 +377,7 @@
         if (piece) {
           const pWrap = document.createElement('div');
           pWrap.className = 'piece-wrap';
-          pWrap.innerHTML = renderPiece(piece.type, piece.color, currentPiecePalette);
+          pWrap.innerHTML = renderPiece(piece.type, piece.color);
           sq.appendChild(pWrap);
         }
 
@@ -353,11 +392,11 @@
           sq.appendChild(hint);
         }
 
-        // Whole-square drag & drop + click-to-move
         const canDragPiece =
           piece &&
           ((analysisMode && piece.color === displayState.turn) ||
-            (!analysisMode && isLive() && displayState.status === 'playing' && piece.color === playerColor));
+            (isLocal2P() && isLive() && displayState.status === 'playing' && piece.color === displayState.turn) ||
+            (!analysisMode && !isLocal2P() && isLive() && displayState.status === 'playing' && piece.color === playerColor));
 
         sq.addEventListener('pointerdown', e => {
           if (e.button !== 0) return;
@@ -406,7 +445,7 @@
       if (!counts[t]) continue;
       html += '<div class="captured-group">';
       for (let i = 0; i < counts[t]; i++) {
-        html += `<span class="captured-mini">${renderPiece(t, capturedColor, currentPiecePalette)}</span>`;
+        html += `<span class="captured-mini">${renderPiece(t, capturedColor)}</span>`;
       }
       html += '</div>';
     }
@@ -417,6 +456,30 @@
     el.innerHTML = html;
   }
 
+  function renderBannerSide(dotEl, labelEl, turnEl, aiEl, capturedEl, color, displayState, diff) {
+    dotEl.className = `dot ${color === 'w' ? 'dot-white' : 'dot-black'}`;
+    if (analysisMode) {
+      labelEl.textContent = `${color === 'w' ? 'White' : 'Black'} (Analysis)`;
+    } else if (isLocal2P()) {
+      labelEl.textContent = `${color === 'w' ? 'White' : 'Black'} (Local)`;
+    } else {
+      labelEl.textContent = color === playerColor
+        ? `You (${color === 'w' ? 'White' : 'Black'})`
+        : `AI (${color === 'w' ? 'White' : 'Black'})`;
+    }
+
+    const isTurn = displayState.turn === color && displayState.status === 'playing' && isLive();
+    turnEl.hidden = analysisMode || !isTurn || (!isLocal2P() && color !== playerColor);
+    aiEl.hidden = !aiBusy || isLocal2P() || color === playerColor;
+
+    renderCapturedGroup(
+      capturedEl,
+      displayState.captured[color],
+      color === 'w' ? 'b' : 'w',
+      color === 'w' ? diff : -diff
+    );
+  }
+
   function renderStatusAndControls(displayState) {
     const wMat = displayState.captured.w.reduce((s, t) => s + (MAT_VALUES[t] || 0), 0);
     const bMat = displayState.captured.b.reduce((s, t) => s + (MAT_VALUES[t] || 0), 0);
@@ -425,39 +488,11 @@
     const topColor = flipped ? 'w' : 'b';
     const bottomColor = flipped ? 'b' : 'w';
 
-    // Top banner
-    dotTopEl.className = `dot ${topColor === 'w' ? 'dot-white' : 'dot-black'}`;
-    labelTopEl.textContent = analysisMode
-      ? `${topColor === 'w' ? 'White' : 'Black'} (Analysis)`
-      : topColor === playerColor
-      ? `You (${topColor === 'w' ? 'White' : 'Black'})`
-      : `AI (${topColor === 'w' ? 'White' : 'Black'})`;
-    turnTopEl.hidden = analysisMode || displayState.turn !== topColor || displayState.status !== 'playing' || !isLive() || topColor !== playerColor;
-    aiThinkingTopEl.hidden = !aiBusy || topColor === playerColor;
-    renderCapturedGroup(
-      capturedTopEl,
-      displayState.captured[topColor],
-      topColor === 'w' ? 'b' : 'w',
-      topColor === 'w' ? diff : -diff
-    );
+    renderBannerSide(dotTopEl, labelTopEl, turnTopEl, aiThinkingTopEl, capturedTopEl, topColor, displayState, diff);
+    renderBannerSide(dotBottomEl, labelBottomEl, turnBottomEl, aiThinkingBottomEl, capturedBottomEl, bottomColor, displayState, diff);
 
-    // Bottom banner
-    dotBottomEl.className = `dot ${bottomColor === 'w' ? 'dot-white' : 'dot-black'}`;
-    labelBottomEl.textContent = analysisMode
-      ? `${bottomColor === 'w' ? 'White' : 'Black'} (Analysis)`
-      : bottomColor === playerColor
-      ? `You (${bottomColor === 'w' ? 'White' : 'Black'})`
-      : `AI (${bottomColor === 'w' ? 'White' : 'Black'})`;
-    turnBottomEl.hidden = analysisMode || displayState.turn !== bottomColor || displayState.status !== 'playing' || !isLive() || bottomColor !== playerColor;
-    aiThinkingBottomEl.hidden = !aiBusy || bottomColor === playerColor;
     premoveIndicatorEl.hidden = !queuedPremove;
     analysisIndicatorEl.hidden = !analysisMode;
-    renderCapturedGroup(
-      capturedBottomEl,
-      displayState.captured[bottomColor],
-      bottomColor === 'w' ? 'b' : 'w',
-      bottomColor === 'w' ? diff : -diff
-    );
 
     btnBack.disabled = viewIndex === 0 || aiBusy;
     btnForward.disabled = isLive() || aiBusy;
@@ -468,6 +503,8 @@
       historyHintEl.textContent = `Analysis mode: ${displayState.turn === 'w' ? 'White' : 'Black'} to move. Play both sides or step through history.`;
     } else if (!isLive()) {
       historyHintEl.textContent = 'Viewing past move — click Reset ⏭ to return to the live game.';
+    } else if (isLocal2P()) {
+      historyHintEl.textContent = `Local 2-Player: ${displayState.turn === 'w' ? 'White' : 'Black'}'s turn. Right-click drag for arrows.`;
     } else {
       historyHintEl.textContent = 'Drag any square with your piece to move (or premove). Right-click drag for arrows.';
     }
@@ -480,8 +517,10 @@
       const tempState = cloneState(displayState);
       tempState.status = 'playing';
       legalMoves = getLegalMoves(tempState, displayState.turn);
-    } else if (isLive() && displayState.turn === playerColor && displayState.status === 'playing') {
-      legalMoves = getLegalMoves(displayState, playerColor);
+    } else if (isLive() && displayState.status === 'playing') {
+      if (isLocal2P() || displayState.turn === playerColor) {
+        legalMoves = getLegalMoves(displayState, displayState.turn);
+      }
     }
 
     renderReserves(displayState, legalMoves);
@@ -511,7 +550,7 @@
     const dist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
     if (!dragState.active && dist > 5) {
       dragState.active = true;
-      dragGhostEl.innerHTML = renderPiece(dragState.pieceType, dragState.color, currentPiecePalette);
+      dragGhostEl.innerHTML = renderPiece(dragState.pieceType, dragState.color);
       dragGhostEl.style.width = `${dragState.squareSize}px`;
       dragGhostEl.style.height = `${dragState.squareSize}px`;
       dragGhostEl.hidden = false;
@@ -581,8 +620,7 @@
       return;
     }
 
-    // Premove during AI's turn
-    if (aiBusy && isLive() && !analysisMode) {
+    if (aiBusy && isLive() && !analysisMode && !isLocal2P()) {
       const homeRows = playerColor === 'w' ? [4, 5] : [0, 1];
       if (info.kind === 'move' && (info.from.r !== dropSq.r || info.from.c !== dropSq.c)) {
         queuedPremove = { kind: 'move', piece: info.pieceType, from: info.from, to: dropSq };
@@ -639,7 +677,7 @@
     ['Q', 'R', 'B', 'N'].forEach(type => {
       const btn = document.createElement('button');
       btn.className = 'promo-btn';
-      btn.innerHTML = renderPiece(type, color, currentPiecePalette);
+      btn.innerHTML = renderPiece(type, color);
       btn.title = `Promote to ${type}`;
       btn.addEventListener('click', () => {
         promotionOverlayEl.hidden = true;
@@ -684,7 +722,7 @@
       return;
     }
 
-    if (!analysisMode && nextState.turn === getAiColor()) {
+    if (!analysisMode && !isLocal2P() && nextState.turn === getAiColor()) {
       triggerAiTurn(nextState);
     } else {
       render();
@@ -695,7 +733,7 @@
     aiBusy = true;
     render();
     setTimeout(() => {
-      const aiMove = window.ChessAI.chooseMove(stateBeforeAi, difficultyEl.value);
+      const aiMove = window.ChessAI.chooseMove(stateBeforeAi, gameMode);
       if (aiMove) {
         const afterAi = makeMove(stateBeforeAi, aiMove);
         timeline.push(afterAi);
@@ -745,10 +783,16 @@
       resultTitleEl.textContent = 'Checkmate!';
       resultSubtitleEl.textContent =
         (finalState.winner === 'w' ? 'White wins!' : 'Black wins!') +
-        ' · You can now step through moves or play both sides.';
+        ' · Step through moves or play both sides.';
+    } else if (finalState.drawReason === 'repetition') {
+      resultTitleEl.textContent = 'Draw by Repetition';
+      resultSubtitleEl.textContent = 'Same position occurred 3 times · Play both sides to analyze.';
+    } else if (finalState.drawReason === 'thirty_move') {
+      resultTitleEl.textContent = 'Draw by 30-Move Rule';
+      resultSubtitleEl.textContent = '30 moves without a pawn move or capture · Play both sides to analyze.';
     } else {
       resultTitleEl.textContent = 'Stalemate — Draw';
-      resultSubtitleEl.textContent = 'You can now step through moves or play both sides.';
+      resultSubtitleEl.textContent = 'Step through moves or play both sides to analyze.';
     }
     clearTimeout(resultTimer);
     resultTimer = setTimeout(() => {
@@ -820,6 +864,17 @@
   });
 
   // Top Bar Controls
+  gameModeEl.addEventListener('change', () => {
+    if (aiBusy) return;
+    gameMode = gameModeEl.value;
+    if (isLocal2P()) {
+      flipped = false;
+    } else {
+      flipped = playerColor === 'b';
+    }
+    startNewGame();
+  });
+
   playSideEl.addEventListener('change', () => {
     if (aiBusy) return;
     playerColor = playSideEl.value;
@@ -827,31 +882,18 @@
     startNewGame();
   });
 
-  btnFlip.addEventListener('click', () => {
-    flipped = !flipped;
-    render();
-  });
-
-  btnSound.addEventListener('click', () => {
-    const next = !Sound.isEnabled();
-    Sound.setEnabled(next);
-    btnSound.textContent = next ? '🔊' : '🔇';
-  });
-
   boardThemeEl.addEventListener('change', () => {
     currentBoardTheme = boardThemeEl.value;
     document.body.setAttribute('data-board-theme', currentBoardTheme);
   });
 
-  piecePaletteEl.addEventListener('change', () => {
-    currentPiecePalette = piecePaletteEl.value;
-    render();
+  btnPieceLab.addEventListener('click', () => {
+    pieceLabPanelEl.hidden = !pieceLabPanelEl.hidden;
+    if (!pieceLabPanelEl.hidden) renderPieceLab();
   });
 
-  arrowColorEl.addEventListener('change', () => {
-    currentArrowColor = arrowColorEl.value;
-    document.documentElement.style.setProperty('--arrow-color', ARROW_COLORS[currentArrowColor]);
-    renderArrows();
+  btnCloseLab.addEventListener('click', () => {
+    pieceLabPanelEl.hidden = true;
   });
 
   btnRestart.addEventListener('click', () => {

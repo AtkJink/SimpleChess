@@ -2,6 +2,16 @@ window.ChessEngine = (() => {
   const SIZE = 6;
   const FILES = ['a', 'b', 'c', 'd', 'e', 'f'];
   const EVOLUTION_CHAIN = { P: 'N', N: 'B', B: 'R', R: 'Q', Q: 'Q', K: 'K' };
+  const THIRTY_MOVE_PLIES = 60; // 30 full moves without pawn move or capture
+
+  function getPositionKey(state) {
+    const rows = state.board
+      .map(row => row.map(p => (p ? `${p.color}${p.type}` : '.')).join(''))
+      .join('/');
+    const rw = [...state.reserves.w].sort().join('');
+    const rb = [...state.reserves.b].sort().join('');
+    return `${rows}|${state.turn}|${rw}|${rb}`;
+  }
 
   function createGame(variantId) {
     const variant = window.VARIANTS[variantId];
@@ -15,7 +25,7 @@ window.ChessEngine = (() => {
       if (setup.whiteBack[c]) board[5][c] = { color: 'w', type: setup.whiteBack[c] };
     }
 
-    return {
+    const state = {
       variantId,
       board,
       turn: 'w',
@@ -26,9 +36,16 @@ window.ChessEngine = (() => {
       captured: { w: [], b: [] },
       history: [],
       lastMove: null,
-      status: 'playing', // 'playing' | 'checkmate' | 'stalemate'
+      halfmoveClock: 0,
+      positionCounts: {},
+      status: 'playing', // 'playing' | 'checkmate' | 'stalemate' | 'draw'
+      drawReason: null,  // 'stalemate' | 'repetition' | 'thirty_move'
       winner: null
     };
+
+    const key = getPositionKey(state);
+    state.positionCounts[key] = 1;
+    return state;
   }
 
   function cloneState(state) {
@@ -46,7 +63,10 @@ window.ChessEngine = (() => {
       },
       history: state.history.map(h => ({ ...h })),
       lastMove: state.lastMove ? { ...state.lastMove } : null,
+      halfmoveClock: state.halfmoveClock,
+      positionCounts: { ...state.positionCounts },
       status: state.status,
+      drawReason: state.drawReason,
       winner: state.winner
     };
   }
@@ -264,14 +284,20 @@ window.ChessEngine = (() => {
     const next = cloneState(state);
     const variant = window.VARIANTS[next.variantId];
     const opp = color === 'w' ? 'b' : 'w';
+    let resetsClock = false;
 
     if (move.kind === 'drop') {
       const idx = next.reserves[color].indexOf(move.piece);
       if (idx !== -1) next.reserves[color].splice(idx, 1);
       next.board[move.to.r][move.to.c] = { color, type: move.piece };
+      resetsClock = true;
     } else {
       const moving = { ...next.board[move.from.r][move.from.c] };
       const target = next.board[move.to.r][move.to.c];
+
+      if (moving.type === 'P' || target) {
+        resetsClock = true;
+      }
 
       if (target) {
         next.captured[color].push(target.type);
@@ -287,9 +313,11 @@ window.ChessEngine = (() => {
       next.board[move.from.r][move.from.c] = null;
     }
 
+    next.halfmoveClock = resetsClock ? 0 : next.halfmoveClock + 1;
     next.turn = opp;
     next.lastMove = move;
     next.status = 'playing';
+    next.drawReason = null;
     next.winner = null;
     return next;
   }
@@ -335,6 +363,9 @@ window.ChessEngine = (() => {
     const next = applyMoveOnBoard(state, move, color);
     const movedPieceType = next.board[move.to.r][move.to.c].type;
 
+    const key = getPositionKey(next);
+    next.positionCounts[key] = (next.positionCounts[key] || 0) + 1;
+
     const oppLegal = getLegalMoves(next, next.turn);
     if (oppLegal.length === 0) {
       if (isInCheck(next.board, next.turn)) {
@@ -342,8 +373,17 @@ window.ChessEngine = (() => {
         next.winner = color;
       } else {
         next.status = 'stalemate';
+        next.drawReason = 'stalemate';
         next.winner = null;
       }
+    } else if (next.positionCounts[key] >= 3) {
+      next.status = 'draw';
+      next.drawReason = 'repetition';
+      next.winner = null;
+    } else if (next.halfmoveClock >= THIRTY_MOVE_PLIES) {
+      next.status = 'draw';
+      next.drawReason = 'thirty_move';
+      next.winner = null;
     }
 
     const notation = formatNotation(move, next, movedPieceType);
