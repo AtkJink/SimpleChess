@@ -1,13 +1,12 @@
 (() => {
   const { SIZE, FILES, createGame, cloneState, isInCheck, getLegalMoves, makeMove } = window.ChessEngine;
-  const { PIECE_DESIGNS, setDesign, getDesign, renderPiece } = window.ChessPieces;
+  const { renderPiece } = window.ChessPieces;
   const Sound = window.ChessSound;
 
   const MAT_VALUES = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
   const CAP_ORDER = ['P', 'N', 'B', 'R', 'Q'];
 
   let currentVariantId = 'pocket';
-  let currentBoardTheme = 'slate';
   let gameMode = 'medium'; // 'easy' | 'medium' | 'hard' | 'local2p'
   let playerColor = 'w';
   let flipped = false;
@@ -16,6 +15,7 @@
   let viewIndex = 0;
   let analysisMode = false;
   let aiBusy = false;
+  let bannerLocked = false;
 
   let selectedSquare = null;
   let selectedReservePiece = null;
@@ -36,11 +36,6 @@
   const gameModeEl = document.getElementById('game-mode');
   const playSideGroupEl = document.getElementById('play-side-group');
   const playSideEl = document.getElementById('play-side');
-  const boardThemeEl = document.getElementById('board-theme');
-  const btnPieceLab = document.getElementById('btn-piece-lab');
-  const btnCloseLab = document.getElementById('btn-close-lab');
-  const pieceLabPanelEl = document.getElementById('piece-lab-panel');
-  const pieceLabRowsEl = document.getElementById('piece-lab-rows');
   const btnRestart = document.getElementById('btn-restart');
 
   const btnBack = document.getElementById('btn-back');
@@ -63,9 +58,6 @@
   const analysisIndicatorEl = document.getElementById('analysis-indicator');
   const capturedBottomEl = document.getElementById('captured-bottom');
 
-  const reserveTopEl = document.getElementById('reserve-top');
-  const reserveTopLabelEl = document.getElementById('reserve-top-label');
-  const reserveTopPiecesEl = document.getElementById('reserve-top-pieces');
   const reserveBottomEl = document.getElementById('reserve-bottom');
   const reserveBottomLabelEl = document.getElementById('reserve-bottom-label');
   const reserveBottomPiecesEl = document.getElementById('reserve-bottom-pieces');
@@ -140,53 +132,13 @@
     variantRationaleEl.textContent = v.rationale;
   }
 
-  function renderPieceLab() {
-    const order = [
-      { type: 'B', label: 'Bishop' },
-      { type: 'Q', label: 'Queen' },
-      { type: 'N', label: 'Knight' },
-      { type: 'R', label: 'Rook' },
-      { type: 'K', label: 'King' },
-      { type: 'P', label: 'Pawn' }
-    ];
-    pieceLabRowsEl.innerHTML = '';
-    for (const item of order) {
-      const row = document.createElement('div');
-      row.className = 'lab-row';
-      const label = document.createElement('span');
-      label.className = 'lab-piece-name';
-      label.textContent = item.label;
-      row.appendChild(label);
-
-      const opts = document.createElement('div');
-      opts.className = 'lab-options';
-      for (const design of PIECE_DESIGNS[item.type]) {
-        const btn = document.createElement('button');
-        btn.className = `lab-btn${getDesign(item.type) === design.id ? ' active' : ''}`;
-        btn.title = design.name;
-        btn.innerHTML = `<svg viewBox="0 0 45 45" class="piece-svg">${design.svg({
-          fill: '#3f4756',
-          stroke: '#0f172a',
-          detail: '#cbd5e1'
-        })}</svg>`;
-        btn.addEventListener('click', () => {
-          setDesign(item.type, design.id);
-          renderPieceLab();
-          render();
-        });
-        opts.appendChild(btn);
-      }
-      row.appendChild(opts);
-      pieceLabRowsEl.appendChild(row);
-    }
-  }
-
   function startNewGame() {
     clearTimeout(resultTimer);
     timeline = [createGame(currentVariantId)];
     viewIndex = 0;
     analysisMode = false;
     aiBusy = false;
+    bannerLocked = false;
     selectedSquare = null;
     selectedReservePiece = null;
     queuedPremove = null;
@@ -232,34 +184,43 @@
     return targets;
   }
 
-  function renderReserveTray(trayEl, labelEl, piecesEl, color, displayState, legalMoves) {
-    if (analysisMode) {
-      labelEl.textContent = `${color === 'w' ? 'White' : 'Black'} Reserve`;
-    } else if (isLocal2P()) {
-      labelEl.textContent = `${color === 'w' ? 'White' : 'Black'} Reserve`;
-    } else {
-      labelEl.textContent = color === playerColor ? 'Your Reserve' : 'AI Reserve';
-    }
-
-    const canInteract =
-      (analysisMode && displayState.turn === color) ||
-      (isLocal2P() && isLive() && displayState.status === 'playing' && displayState.turn === color) ||
-      (!analysisMode && !isLocal2P() && isLive() && displayState.status === 'playing' && color === playerColor && (displayState.turn === playerColor || aiBusy));
-
-    const canDeployTypes = new Set(legalMoves.filter(m => m.kind === 'drop').map(m => m.piece));
-
-    piecesEl.innerHTML = '';
-    if (displayState.reserves[color].length === 0) {
-      piecesEl.innerHTML = '<span class="reserve-empty">All pieces deployed</span>';
+  // Only show the player's own reserve (or active side in 2P/Sandbox) below the board
+  function renderReserve(displayState, legalMoves) {
+    const v = window.VARIANTS[currentVariantId];
+    if (!v.hasReserve) {
+      reserveBottomEl.hidden = true;
       return;
     }
 
-    displayState.reserves[color].forEach(type => {
+    reserveBottomEl.hidden = false;
+    const reserveColor = analysisMode || isLocal2P() ? displayState.turn : playerColor;
+
+    if (analysisMode || isLocal2P()) {
+      reserveBottomLabelEl.textContent = `${reserveColor === 'w' ? 'White' : 'Black'} Reserve`;
+    } else {
+      reserveBottomLabelEl.textContent = 'Your Reserve';
+    }
+
+    const canInteract =
+      !bannerLocked &&
+      ((analysisMode && displayState.turn === reserveColor) ||
+        (isLocal2P() && isLive() && displayState.status === 'playing') ||
+        (!analysisMode && !isLocal2P() && isLive() && displayState.status === 'playing' && (displayState.turn === playerColor || aiBusy)));
+
+    const canDeployTypes = new Set(legalMoves.filter(m => m.kind === 'drop').map(m => m.piece));
+
+    reserveBottomPiecesEl.innerHTML = '';
+    if (displayState.reserves[reserveColor].length === 0) {
+      reserveBottomPiecesEl.innerHTML = '<span class="reserve-empty">All pieces deployed</span>';
+      return;
+    }
+
+    displayState.reserves[reserveColor].forEach(type => {
       const slot = document.createElement('div');
       const enabled = canInteract && (aiBusy || canDeployTypes.has(type));
-      const isSelected = selectedReservePiece === type && displayState.turn === color;
+      const isSelected = selectedReservePiece === type;
       slot.className = `reserve-slot${isSelected ? ' selected' : ''}${enabled ? '' : ' disabled'}`;
-      slot.innerHTML = renderPiece(type, color);
+      slot.innerHTML = renderPiece(type, reserveColor);
 
       if (enabled) {
         slot.addEventListener('pointerdown', e => {
@@ -270,32 +231,14 @@
           startDrag(e, {
             kind: 'drop',
             pieceType: type,
-            color,
+            color: reserveColor,
             from: null,
             originEl: slot
           });
         });
       }
-      piecesEl.appendChild(slot);
+      reserveBottomPiecesEl.appendChild(slot);
     });
-  }
-
-  function renderReserves(displayState, legalMoves) {
-    const v = window.VARIANTS[currentVariantId];
-    if (!v.hasReserve) {
-      reserveTopEl.hidden = true;
-      reserveBottomEl.hidden = true;
-      return;
-    }
-
-    reserveTopEl.hidden = false;
-    reserveBottomEl.hidden = false;
-
-    const topColor = flipped ? 'w' : 'b';
-    const bottomColor = flipped ? 'b' : 'w';
-
-    renderReserveTray(reserveTopEl, reserveTopLabelEl, reserveTopPiecesEl, topColor, displayState, legalMoves);
-    renderReserveTray(reserveBottomEl, reserveBottomLabelEl, reserveBottomPiecesEl, bottomColor, displayState, legalMoves);
   }
 
   function renderArrows() {
@@ -313,7 +256,6 @@
       const len = Math.hypot(dx, dy);
       const ex = x2 - (dx / len) * 16;
       const ey = y2 - (dy / len) * 16;
-      // Solid emerald stroke; #arrow-layer opacity handles translucency uniformly
       lines += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="#10b981" stroke-width="13" stroke-linecap="round" marker-end="url(#arrowhead)" />`;
     }
     arrowLayerEl.innerHTML = defs + lines;
@@ -393,13 +335,14 @@
         }
 
         const canDragPiece =
+          !bannerLocked &&
           piece &&
           ((analysisMode && piece.color === displayState.turn) ||
             (isLocal2P() && isLive() && displayState.status === 'playing' && piece.color === displayState.turn) ||
             (!analysisMode && !isLocal2P() && isLive() && displayState.status === 'playing' && piece.color === playerColor));
 
         sq.addEventListener('pointerdown', e => {
-          if (e.button !== 0) return;
+          if (e.button !== 0 || bannerLocked) return;
           arrows = [];
           renderArrows();
 
@@ -494,12 +437,14 @@
     premoveIndicatorEl.hidden = !queuedPremove;
     analysisIndicatorEl.hidden = !analysisMode;
 
-    btnBack.disabled = viewIndex === 0 || aiBusy;
-    btnForward.disabled = isLive() || aiBusy;
-    btnResetView.disabled = isLive() || aiBusy;
+    btnBack.disabled = viewIndex === 0 || aiBusy || bannerLocked;
+    btnForward.disabled = isLive() || aiBusy || bannerLocked;
+    btnResetView.disabled = isLive() || aiBusy || bannerLocked;
     moveCountEl.textContent = `Move ${viewIndex} / ${timeline.length - 1}`;
 
-    if (analysisMode) {
+    if (bannerLocked) {
+      historyHintEl.textContent = 'Game over — analysis unlocks when the banner closes (or click the banner).';
+    } else if (analysisMode) {
       historyHintEl.textContent = `Analysis mode: ${displayState.turn === 'w' ? 'White' : 'Black'} to move. Play both sides or step through history.`;
     } else if (!isLive()) {
       historyHintEl.textContent = 'Viewing past move — click Reset ⏭ to return to the live game.';
@@ -513,17 +458,19 @@
   function render() {
     const displayState = getDisplayState();
     let legalMoves = [];
-    if (analysisMode) {
-      const tempState = cloneState(displayState);
-      tempState.status = 'playing';
-      legalMoves = getLegalMoves(tempState, displayState.turn);
-    } else if (isLive() && displayState.status === 'playing') {
-      if (isLocal2P() || displayState.turn === playerColor) {
-        legalMoves = getLegalMoves(displayState, displayState.turn);
+    if (!bannerLocked) {
+      if (analysisMode) {
+        const tempState = cloneState(displayState);
+        tempState.status = 'playing';
+        legalMoves = getLegalMoves(tempState, displayState.turn);
+      } else if (isLive() && displayState.status === 'playing') {
+        if (isLocal2P() || displayState.turn === playerColor) {
+          legalMoves = getLegalMoves(displayState, displayState.turn);
+        }
       }
     }
 
-    renderReserves(displayState, legalMoves);
+    renderReserve(displayState, legalMoves);
     renderBoard(displayState, legalMoves);
     renderStatusAndControls(displayState);
   }
@@ -595,6 +542,13 @@
     const wasActive = dragState.active;
     const info = dragState;
     dragState = null;
+
+    if (bannerLocked) {
+      selectedSquare = null;
+      selectedReservePiece = null;
+      render();
+      return;
+    }
 
     if (!wasActive) {
       if (aiBusy) return;
@@ -776,34 +730,39 @@
     }, 150);
   }
 
+  function dismissResultBanner() {
+    clearTimeout(resultTimer);
+    boardResultBannerEl.hidden = true;
+    if (bannerLocked) {
+      bannerLocked = false;
+      render();
+    }
+  }
+
   function handleGameEnd(finalState) {
     analysisMode = true;
+    bannerLocked = true;
     boardResultBannerEl.hidden = false;
     if (finalState.status === 'checkmate') {
       resultTitleEl.textContent = 'Checkmate!';
       resultSubtitleEl.textContent =
         (finalState.winner === 'w' ? 'White wins!' : 'Black wins!') +
-        ' · Step through moves or play both sides.';
+        ' · Analysis unlocks when this banner closes.';
     } else if (finalState.drawReason === 'repetition') {
       resultTitleEl.textContent = 'Draw by Repetition';
-      resultSubtitleEl.textContent = 'Same position occurred 3 times · Play both sides to analyze.';
+      resultSubtitleEl.textContent = 'Same position occurred 3 times · Analysis unlocks shortly.';
     } else if (finalState.drawReason === 'thirty_move') {
       resultTitleEl.textContent = 'Draw by 30-Move Rule';
-      resultSubtitleEl.textContent = '30 moves without a pawn move or capture · Play both sides to analyze.';
+      resultSubtitleEl.textContent = '30 moves without a pawn move or capture · Analysis unlocks shortly.';
     } else {
       resultTitleEl.textContent = 'Stalemate — Draw';
-      resultSubtitleEl.textContent = 'Step through moves or play both sides to analyze.';
+      resultSubtitleEl.textContent = 'Analysis unlocks when this banner closes.';
     }
     clearTimeout(resultTimer);
-    resultTimer = setTimeout(() => {
-      boardResultBannerEl.hidden = true;
-    }, 3800);
+    resultTimer = setTimeout(dismissResultBanner, 3600);
   }
 
-  boardResultBannerEl.addEventListener('click', () => {
-    clearTimeout(resultTimer);
-    boardResultBannerEl.hidden = true;
-  });
+  boardResultBannerEl.addEventListener('click', dismissResultBanner);
 
   // Right-click arrows (no red squares)
   boardWrapperEl.addEventListener('contextmenu', e => e.preventDefault());
@@ -840,7 +799,7 @@
 
   // History Controls
   btnBack.addEventListener('click', () => {
-    if (aiBusy || viewIndex === 0) return;
+    if (aiBusy || bannerLocked || viewIndex === 0) return;
     viewIndex--;
     selectedSquare = null;
     selectedReservePiece = null;
@@ -848,7 +807,7 @@
   });
 
   btnForward.addEventListener('click', () => {
-    if (aiBusy || isLive()) return;
+    if (aiBusy || bannerLocked || isLive()) return;
     viewIndex++;
     selectedSquare = null;
     selectedReservePiece = null;
@@ -856,7 +815,7 @@
   });
 
   btnResetView.addEventListener('click', () => {
-    if (aiBusy || isLive()) return;
+    if (aiBusy || bannerLocked || isLive()) return;
     viewIndex = timeline.length - 1;
     selectedSquare = null;
     selectedReservePiece = null;
@@ -867,11 +826,7 @@
   gameModeEl.addEventListener('change', () => {
     if (aiBusy) return;
     gameMode = gameModeEl.value;
-    if (isLocal2P()) {
-      flipped = false;
-    } else {
-      flipped = playerColor === 'b';
-    }
+    flipped = isLocal2P() ? false : playerColor === 'b';
     startNewGame();
   });
 
@@ -880,20 +835,6 @@
     playerColor = playSideEl.value;
     flipped = playerColor === 'b';
     startNewGame();
-  });
-
-  boardThemeEl.addEventListener('change', () => {
-    currentBoardTheme = boardThemeEl.value;
-    document.body.setAttribute('data-board-theme', currentBoardTheme);
-  });
-
-  btnPieceLab.addEventListener('click', () => {
-    pieceLabPanelEl.hidden = !pieceLabPanelEl.hidden;
-    if (!pieceLabPanelEl.hidden) renderPieceLab();
-  });
-
-  btnCloseLab.addEventListener('click', () => {
-    pieceLabPanelEl.hidden = true;
   });
 
   btnRestart.addEventListener('click', () => {
