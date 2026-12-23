@@ -8,6 +8,9 @@
   const CAP_ORDER = ['P', 'N', 'B', 'R', 'Q'];
 
   let currentScreen = 'menu'; // 'menu' | 'loading' | 'game'
+  let transitionStyle = 'fade'; // 'none' | 'fade' | 'slide' | 'scale' | 'blur' | 'loading'
+  let previewBaseMs = 1200;
+
   let currentVariantId = 'pocket';
   let menuOpponent = 'ai'; // 'ai' | 'local2p' | 'online'
   let aiDifficulty = 'medium'; // 'easy' | 'medium' | 'hard'
@@ -23,8 +26,11 @@
   let viewIndex = 0;
   let analysisMode = false;
   let aiBusy = false;
+  let readyPending = false;
   let bannerLocked = false;
   let drawOfferedThisTurn = false;
+  let drawConfirmPending = false;
+  let drawConfirmTimer = null;
 
   let selectedSquare = null;
   let selectedReservePiece = null;
@@ -35,12 +41,19 @@
   let arrowStart = null;
   let resultTimer = null;
   let toastTimer = null;
-  let loadingTimer = null;
+  let transitionTimer = null;
 
   // DOM refs
   const bgCanvasEl = document.getElementById('bg-canvas');
   const brandHomeEl = document.getElementById('brand-home');
   const brandLogoEl = document.getElementById('brand-logo');
+  const btnPolishLab = document.getElementById('btn-polish-lab');
+  const btnClosePLab = document.getElementById('btn-close-plab');
+  const polishLabBarEl = document.getElementById('polish-lab-bar');
+  const labTransitionEl = document.getElementById('lab-transition');
+  const labPreviewSpeedEl = document.getElementById('lab-preview-speed');
+  const labSpeedValEl = document.getElementById('lab-speed-val');
+
   const gameControlsEl = document.getElementById('game-controls');
   const btnRestart = document.getElementById('btn-restart');
 
@@ -84,6 +97,9 @@
   const boardResultBannerEl = document.getElementById('board-result-banner');
   const resultTitleEl = document.getElementById('result-title');
   const resultSubtitleEl = document.getElementById('result-subtitle');
+  const bannerActionsEl = document.getElementById('banner-actions');
+  const btnReadyUp = document.getElementById('btn-ready-up');
+  const btnLeaveMatch = document.getElementById('btn-leave-match');
 
   const promotionOverlayEl = document.getElementById('promotion-overlay');
   const promotionChoicesEl = document.getElementById('promotion-choices');
@@ -92,9 +108,30 @@
   const variantTagEl = document.getElementById('variant-tag');
   const variantRulesEl = document.getElementById('variant-rules');
 
-  // ==================== INIT & TOAST ====================
+  const matchTypeTagEl = document.getElementById('match-type-tag');
+  const aiSettingsBodyEl = document.getElementById('ai-settings-body');
+  const localSettingsNoteEl = document.getElementById('local-settings-note');
+
+  // ==================== INIT & LAB ====================
   Visuals.initBackground(bgCanvasEl);
   brandLogoEl.innerHTML = Visuals.LOGO_SVG;
+
+  btnPolishLab.addEventListener('click', () => {
+    polishLabBarEl.hidden = !polishLabBarEl.hidden;
+  });
+
+  btnClosePLab.addEventListener('click', () => {
+    polishLabBarEl.hidden = true;
+  });
+
+  labTransitionEl.addEventListener('change', () => {
+    transitionStyle = labTransitionEl.value;
+  });
+
+  labPreviewSpeedEl.addEventListener('input', () => {
+    previewBaseMs = Number(labPreviewSpeedEl.value);
+    labSpeedValEl.textContent = `${(previewBaseMs / 1000).toFixed(1)}s`;
+  });
 
   function showToast(msg) {
     menuToastEl.textContent = msg;
@@ -103,6 +140,15 @@
     toastTimer = setTimeout(() => {
       menuToastEl.hidden = true;
     }, 2400);
+  }
+
+  function clearAnimClasses(el) {
+    el.classList.remove(
+      'anim-fade-out', 'anim-fade-in',
+      'anim-slide-out', 'anim-slide-in',
+      'anim-scale-out', 'anim-scale-in',
+      'anim-blur-out', 'anim-blur-in'
+    );
   }
 
   // ==================== LIVE ANIMATED MENU PREVIEW ====================
@@ -115,14 +161,16 @@
     stopPreviewLoop();
     previewState = createGame(currentVariantId);
     renderPreviewBoard();
-    scheduleNextPreviewMove();
+    // ~1s initial delay when switching to a game mode before the first move plays
+    previewTimer = setTimeout(() => {
+      if (currentScreen === 'menu') stepPreviewMove();
+    }, 1000);
   }
 
   function pickVariedPreviewMove(state) {
     const moves = getLegalMoves(state);
     if (moves.length === 0) return null;
 
-    // Score moves lightly for captures, drops, and center, plus wide randomness so games vary
     const scored = moves.map(m => {
       let s = Math.random() * 65;
       if (m.capture) s += 80;
@@ -135,30 +183,32 @@
     return scored[Math.floor(Math.random() * poolSize)].move;
   }
 
+  function stepPreviewMove() {
+    if (currentScreen !== 'menu') return;
+    if (previewState.status !== 'playing') {
+      previewState = createGame(currentVariantId);
+      renderPreviewBoard();
+      scheduleNextPreviewMove();
+      return;
+    }
+    const move = pickVariedPreviewMove(previewState);
+    if (move) {
+      previewState = makeMove(previewState, move);
+      renderPreviewBoard();
+    }
+    if (previewState.status !== 'playing') {
+      previewTimer = setTimeout(() => {
+        if (currentScreen === 'menu') startPreviewGame();
+      }, 2000);
+    } else {
+      scheduleNextPreviewMove();
+    }
+  }
+
   function scheduleNextPreviewMove() {
     if (currentScreen !== 'menu') return;
-    const delay = 1000 + Math.random() * 2000; // 1 to 3 seconds randomized
-    previewTimer = setTimeout(() => {
-      if (currentScreen !== 'menu') return;
-      if (previewState.status !== 'playing') {
-        previewState = createGame(currentVariantId);
-        renderPreviewBoard();
-        scheduleNextPreviewMove();
-        return;
-      }
-      const move = pickVariedPreviewMove(previewState);
-      if (move) {
-        previewState = makeMove(previewState, move);
-        renderPreviewBoard();
-      }
-      if (previewState.status !== 'playing') {
-        previewTimer = setTimeout(() => {
-          if (currentScreen === 'menu') startPreviewGame();
-        }, 2200);
-      } else {
-        scheduleNextPreviewMove();
-      }
-    }, delay);
+    const delay = previewBaseMs * (0.7 + Math.random() * 0.6);
+    previewTimer = setTimeout(stepPreviewMove, delay);
   }
 
   function renderPreviewBoard() {
@@ -187,10 +237,13 @@
 
   // ==================== UNIFIED HOME MENU ====================
   function showMenu() {
-    clearTimeout(loadingTimer);
+    clearTimeout(transitionTimer);
     clearTimeout(resultTimer);
+    clearTimeout(drawConfirmTimer);
     aiBusy = false;
     currentScreen = 'menu';
+    clearAnimClasses(homeMenuEl);
+    clearAnimClasses(gameViewEl);
     homeMenuEl.hidden = false;
     loadingScreenEl.hidden = true;
     gameViewEl.hidden = true;
@@ -211,7 +264,6 @@
       )
       .join('');
 
-    const showAiSubs = menuOpponent === 'ai';
     const isOnline = menuOpponent === 'online';
 
     homeMenuEl.innerHTML = `
@@ -227,7 +279,7 @@
             <div class="mode-pills">
               <button class="mode-pill ${menuOpponent === 'ai' ? 'active' : ''}" data-select-opponent="ai">
                 <strong>Play vs AI</strong>
-                <span>Solo challenge</span>
+                <span>Customize in match</span>
               </button>
               <button class="mode-pill ${menuOpponent === 'local2p' ? 'active' : ''}" data-select-opponent="local2p">
                 <strong>2 Players</strong>
@@ -237,24 +289,6 @@
                 <strong>Online <span class="soon-pill">Soon</span></strong>
                 <span>Ranked &amp; friends</span>
               </button>
-            </div>
-
-            <div class="sub-options-grid" ${showAiSubs ? '' : 'hidden'}>
-              <div>
-                <span class="menu-section-label">AI Difficulty</span>
-                <div class="seg-row">
-                  <button class="seg-btn ${aiDifficulty === 'easy' ? 'active' : ''}" data-diff="easy">Easy</button>
-                  <button class="seg-btn ${aiDifficulty === 'medium' ? 'active' : ''}" data-diff="medium">Medium</button>
-                  <button class="seg-btn ${aiDifficulty === 'hard' ? 'active' : ''}" data-diff="hard">Hard</button>
-                </div>
-              </div>
-              <div>
-                <span class="menu-section-label">Play As</span>
-                <div class="seg-row">
-                  <button class="seg-btn ${playerColor === 'w' ? 'active' : ''}" data-side="w">White</button>
-                  <button class="seg-btn ${playerColor === 'b' ? 'active' : ''}" data-side="b">Black</button>
-                </div>
-              </div>
             </div>
           </div>
 
@@ -309,22 +343,6 @@
       });
     });
 
-    homeMenuEl.querySelectorAll('[data-diff]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        aiDifficulty = btn.dataset.diff;
-        renderMenu();
-        renderPreviewBoard();
-      });
-    });
-
-    homeMenuEl.querySelectorAll('[data-side]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        playerColor = btn.dataset.side;
-        renderMenu();
-        renderPreviewBoard();
-      });
-    });
-
     document.getElementById('btn-start-match').addEventListener('click', () => {
       if (menuOpponent === 'online') {
         showToast('Online matchmaking is coming in a future update!');
@@ -334,31 +352,65 @@
     });
   }
 
+  function revealGameView(inClass) {
+    currentScreen = 'game';
+    homeMenuEl.hidden = true;
+    loadingScreenEl.hidden = true;
+    clearAnimClasses(homeMenuEl);
+    clearAnimClasses(gameViewEl);
+    gameViewEl.hidden = false;
+    gameControlsEl.hidden = false;
+    if (inClass) gameViewEl.classList.add(inClass);
+    flipped = isLocal2P() ? false : playerColor === 'b';
+    startNewGame();
+  }
+
   function beginMatchTransition() {
     stopPreviewLoop();
-    currentScreen = 'loading';
-    homeMenuEl.hidden = true;
-    gameViewEl.hidden = true;
-    gameControlsEl.hidden = true;
-    loadingScreenEl.hidden = false;
+    clearTimeout(transitionTimer);
 
-    const v = window.VARIANTS[currentVariantId];
-    const modeLabel =
-      menuOpponent === 'local2p'
-        ? '2 Players (Local)'
-        : `AI ${aiDifficulty.charAt(0).toUpperCase() + aiDifficulty.slice(1)} (${playerColor === 'w' ? 'White' : 'Black'})`;
-    loadingTitleEl.textContent = 'Preparing Match...';
-    loadingSubEl.textContent = `${v.name} - ${modeLabel}`;
+    if (transitionStyle === 'none') {
+      revealGameView('');
+      return;
+    }
 
-    const delay = 1250; // ~1.25s smooth pacing transition
-    loadingTimer = setTimeout(() => {
-      currentScreen = 'game';
-      loadingScreenEl.hidden = true;
-      gameViewEl.hidden = false;
-      gameControlsEl.hidden = false;
-      flipped = isLocal2P() ? false : playerColor === 'b';
-      startNewGame();
-    }, delay);
+    if (transitionStyle === 'loading') {
+      currentScreen = 'loading';
+      homeMenuEl.hidden = true;
+      gameViewEl.hidden = true;
+      gameControlsEl.hidden = true;
+      loadingScreenEl.hidden = false;
+
+      const v = window.VARIANTS[currentVariantId];
+      const modeLabel = menuOpponent === 'local2p' ? '2 Players (Local)' : 'Play vs AI';
+      loadingTitleEl.textContent = 'Preparing Match...';
+      loadingSubEl.textContent = `${v.name} - ${modeLabel}`;
+
+      transitionTimer = setTimeout(() => {
+        revealGameView('anim-fade-in');
+      }, 1250);
+      return;
+    }
+
+    // Disappear / Appear UI transitions: 'fade' | 'slide' | 'scale' | 'blur'
+    const outMap = {
+      fade: 'anim-fade-out',
+      slide: 'anim-slide-out',
+      scale: 'anim-scale-out',
+      blur: 'anim-blur-out'
+    };
+    const inMap = {
+      fade: 'anim-fade-in',
+      slide: 'anim-slide-in',
+      scale: 'anim-scale-in',
+      blur: 'anim-blur-in'
+    };
+
+    clearAnimClasses(homeMenuEl);
+    homeMenuEl.classList.add(outMap[transitionStyle]);
+    transitionTimer = setTimeout(() => {
+      revealGameView(inMap[transitionStyle]);
+    }, 280);
   }
 
   // ==================== GAME ENGINE & UI ====================
@@ -399,27 +451,92 @@
     variantRulesEl.innerHTML = v.rules.map(r => `<li>${r}</li>`).join('');
   }
 
+  function renderMatchSettings() {
+    if (isLocal2P()) {
+      matchTypeTagEl.textContent = '2P Local';
+      aiSettingsBodyEl.hidden = true;
+      localSettingsNoteEl.hidden = false;
+    } else {
+      matchTypeTagEl.textContent = 'vs AI';
+      aiSettingsBodyEl.hidden = false;
+      localSettingsNoteEl.hidden = true;
+
+      aiSettingsBodyEl.querySelectorAll('[data-game-diff]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.gameDiff === aiDifficulty);
+      });
+      aiSettingsBodyEl.querySelectorAll('[data-game-side]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.gameSide === playerColor);
+      });
+    }
+  }
+
+  function showReadyBanner() {
+    readyPending = true;
+    bannerLocked = true;
+    resultTitleEl.textContent = 'Match Ready';
+    resultSubtitleEl.textContent = isLocal2P()
+      ? 'White & Black: Click Ready when you are both set.'
+      : 'Click Ready to begin the match (or Leave to return to menu).';
+    bannerActionsEl.hidden = false;
+    boardResultBannerEl.hidden = false;
+  }
+
   function startNewGame() {
     clearTimeout(resultTimer);
+    clearTimeout(drawConfirmTimer);
     timeline = [createGame(currentVariantId)];
     viewIndex = 0;
     analysisMode = false;
     aiBusy = false;
-    bannerLocked = false;
     drawOfferedThisTurn = false;
+    drawConfirmPending = false;
+    btnOfferDraw.textContent = 'Offer Draw';
     selectedSquare = null;
     selectedReservePiece = null;
     queuedPremove = null;
     arrows = [];
-    boardResultBannerEl.hidden = true;
     promotionOverlayEl.hidden = true;
     renderVariantInfo();
+    renderMatchSettings();
+    showReadyBanner();
     render();
+  }
 
+  btnReadyUp.addEventListener('click', e => {
+    e.stopPropagation();
+    if (!readyPending) return;
+    readyPending = false;
+    bannerLocked = false;
+    bannerActionsEl.hidden = true;
+    boardResultBannerEl.hidden = true;
+    render();
     if (!isLocal2P() && playerColor === 'b') {
       triggerAiTurn(timeline[0]);
     }
-  }
+  });
+
+  btnLeaveMatch.addEventListener('click', e => {
+    e.stopPropagation();
+    showMenu();
+  });
+
+  aiSettingsBodyEl.querySelectorAll('[data-game-diff]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (aiBusy) return;
+      aiDifficulty = btn.dataset.gameDiff;
+      renderMatchSettings();
+    });
+  });
+
+  aiSettingsBodyEl.querySelectorAll('[data-game-side]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (aiBusy) return;
+      if (playerColor === btn.dataset.gameSide) return;
+      playerColor = btn.dataset.gameSide;
+      flipped = playerColor === 'b';
+      startNewGame();
+    });
+  });
 
   function getSquareFromPoint(clientX, clientY) {
     const rect = boardEl.getBoundingClientRect();
@@ -676,7 +793,7 @@
         : `AI (${color === 'w' ? 'White' : 'Black'})`;
     }
 
-    const isTurn = displayState.turn === color && displayState.status === 'playing' && isLive();
+    const isTurn = !readyPending && displayState.turn === color && displayState.status === 'playing' && isLive();
     turnEl.hidden = analysisMode || !isTurn || (!isLocal2P() && color !== playerColor);
     aiEl.hidden = !aiBusy || isLocal2P() || color === playerColor;
 
@@ -707,9 +824,12 @@
     btnResetView.disabled = isLive() || aiBusy || bannerLocked;
     moveCountEl.textContent = `Move ${viewIndex} / ${timeline.length - 1}`;
 
-    const matchActive = !analysisMode && timeline[timeline.length - 1].status === 'playing';
+    const matchActive = !readyPending && !analysisMode && timeline[timeline.length - 1].status === 'playing';
     btnResign.disabled = !matchActive || aiBusy;
     btnOfferDraw.disabled = !matchActive || aiBusy || drawOfferedThisTurn;
+    if (!drawConfirmPending) {
+      btnOfferDraw.textContent = 'Offer Draw';
+    }
   }
 
   function render() {
@@ -924,6 +1044,8 @@
     timeline.push(nextState);
     viewIndex = timeline.length - 1;
     drawOfferedThisTurn = false;
+    drawConfirmPending = false;
+    clearTimeout(drawConfirmTimer);
     selectedSquare = null;
     selectedReservePiece = null;
 
@@ -994,6 +1116,7 @@
   }
 
   function dismissResultBanner() {
+    if (readyPending) return; // Ready banner requires clicking Ready or Leave
     clearTimeout(resultTimer);
     boardResultBannerEl.hidden = true;
     if (bannerLocked) {
@@ -1005,6 +1128,7 @@
   function handleGameEnd(finalState) {
     analysisMode = true;
     bannerLocked = true;
+    bannerActionsEl.hidden = true;
     boardResultBannerEl.hidden = false;
     if (finalState.status === 'checkmate') {
       resultTitleEl.textContent = 'Checkmate!';
@@ -1035,9 +1159,9 @@
 
   boardResultBannerEl.addEventListener('click', dismissResultBanner);
 
-  // Resign & Offer Draw (chess.com rules)
+  // Resign & Offer Draw (with 2-Player Draw Confirmation)
   btnResign.addEventListener('click', () => {
-    if (aiBusy || analysisMode || timeline[timeline.length - 1].status !== 'playing') return;
+    if (readyPending || aiBusy || analysisMode || timeline[timeline.length - 1].status !== 'playing') return;
     const live = cloneState(timeline[timeline.length - 1]);
     const resigningColor = isLocal2P() ? live.turn : playerColor;
     live.status = 'resigned';
@@ -1050,10 +1174,25 @@
   });
 
   btnOfferDraw.addEventListener('click', () => {
-    if (aiBusy || analysisMode || drawOfferedThisTurn || timeline[timeline.length - 1].status !== 'playing') return;
-    drawOfferedThisTurn = true;
-    const live = cloneState(timeline[timeline.length - 1]);
+    if (readyPending || aiBusy || analysisMode || drawOfferedThisTurn || timeline[timeline.length - 1].status !== 'playing') return;
 
+    if (isLocal2P() && !drawConfirmPending) {
+      drawConfirmPending = true;
+      btnOfferDraw.textContent = 'Confirm Draw?';
+      clearTimeout(drawConfirmTimer);
+      drawConfirmTimer = setTimeout(() => {
+        drawConfirmPending = false;
+        btnOfferDraw.textContent = 'Offer Draw';
+      }, 4000);
+      return;
+    }
+
+    drawConfirmPending = false;
+    clearTimeout(drawConfirmTimer);
+    btnOfferDraw.textContent = 'Offer Draw';
+    drawOfferedThisTurn = true;
+
+    const live = cloneState(timeline[timeline.length - 1]);
     if (!isLocal2P()) {
       const aiEval = window.ChessAI.evaluate(live, getAiColor());
       if (aiEval > 80) {
@@ -1106,7 +1245,7 @@
     arrowStart = null;
   });
 
-  // History Controls + Silent Keyboard Shortcuts (ArrowLeft, ArrowRight, Home)
+  // History Controls + Silent Keyboard Shortcuts
   function stepBack() {
     if (currentScreen !== 'game' || aiBusy || bannerLocked || viewIndex === 0) return;
     viewIndex--;

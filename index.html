@@ -16,10 +16,36 @@
         <h1 class="brand-title">SimpleChess</h1>
       </div>
 
-      <div class="controls-bar" id="game-controls" hidden>
-        <button id="btn-restart" class="btn btn-primary">New Game</button>
+      <div class="controls-bar">
+        <button id="btn-polish-lab" class="btn btn-secondary">Transitions &amp; Speed</button>
+        <div id="game-controls" class="game-controls" hidden>
+          <button id="btn-restart" class="btn btn-primary">New Game</button>
+        </div>
       </div>
     </header>
+
+    <!-- Temporary Lab for Transition Animations & Preview Speed -->
+    <section id="polish-lab-bar" class="visual-lab-bar" hidden>
+      <div class="lab-bar-inner">
+        <label class="lab-field">
+          <span>Menu Transition</span>
+          <select id="lab-transition">
+            <option value="none">1. None (Instant)</option>
+            <option value="fade" selected>2. Fade Out / Fade In</option>
+            <option value="slide">3. Slide &amp; Fade</option>
+            <option value="scale">4. Scale Zoom</option>
+            <option value="blur">5. Blur Dissolve</option>
+            <option value="loading">6. Loading Screen (1.25s)</option>
+          </select>
+        </label>
+        <label class="lab-field">
+          <span>Preview Speed</span>
+          <input id="lab-preview-speed" type="range" min="400" max="2800" step="100" value="1200" />
+          <span id="lab-speed-val" class="speed-val">1.2s</span>
+        </label>
+        <button id="btn-close-plab" class="btn btn-secondary btn-sm">Done</button>
+      </div>
+    </section>
 
     <!-- Precursor Home Menu -->
     <section id="home-menu" class="home-menu"></section>
@@ -31,7 +57,7 @@
           <span></span><span></span><span></span><span></span>
         </div>
         <h2 id="loading-title">Preparing Match...</h2>
-        <p id="loading-sub">Pocket Chess - AI Medium</p>
+        <p id="loading-sub">Pocket Chess - Play vs AI</p>
       </div>
     </section>
 
@@ -59,9 +85,14 @@
               </defs>
             </svg>
 
+            <!-- Across-the-board Ready Up & End-of-Game Banner -->
             <div class="board-result-banner" id="board-result-banner" hidden>
-              <strong id="result-title">Checkmate!</strong>
-              <span id="result-subtitle">White wins the game.</span>
+              <strong id="result-title">Match Ready</strong>
+              <span id="result-subtitle">Click Ready to begin the match.</span>
+              <div class="banner-actions" id="banner-actions" hidden>
+                <button id="btn-ready-up" class="btn btn-primary btn-sm">Ready</button>
+                <button id="btn-leave-match" class="btn btn-secondary btn-sm">Leave</button>
+              </div>
             </div>
 
             <div class="promotion-overlay" id="promotion-overlay" hidden>
@@ -116,6 +147,34 @@
               <h3>How to Play</h3>
               <ul id="variant-rules"></ul>
             </div>
+          </div>
+
+          <!-- In-Game Match Settings (keeps main menu clean) -->
+          <div class="panel" id="match-settings-panel">
+            <div class="panel-header">
+              <h3>Match Settings</h3>
+              <span class="tag" id="match-type-tag">vs AI</span>
+            </div>
+            <div id="ai-settings-body" class="settings-body">
+              <div class="setting-row">
+                <span class="setting-label">AI Difficulty</span>
+                <div class="seg-row">
+                  <button class="seg-btn active" data-game-diff="easy">Easy</button>
+                  <button class="seg-btn" data-game-diff="medium">Medium</button>
+                  <button class="seg-btn" data-game-diff="hard">Hard</button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Play As</span>
+                <div class="seg-row">
+                  <button class="seg-btn active" data-game-side="w">White</button>
+                  <button class="seg-btn" data-game-side="b">Black</button>
+                </div>
+              </div>
+            </div>
+            <p id="local-settings-note" class="settings-note" hidden>
+              Local 2-Player Pass &amp; Play. Click Offer Draw twice to confirm a draw.
+            </p>
           </div>
         </aside>
       </main>
