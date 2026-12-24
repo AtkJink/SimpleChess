@@ -5,6 +5,7 @@
   const Visuals = window.ChessVisuals;
   const Elo = window.ChessElo;
   const Social = window.ChessSocial;
+  const Net = window.ChessNet;
 
   const MAT_VALUES = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
   const CAP_ORDER = ['P', 'N', 'B', 'R', 'Q'];
@@ -18,6 +19,11 @@
   let matchAiElo = 400;
   let onlineOpponent = null; // { name, elo, id }
   let activeFriend = null;   // { id, name, elo, ... }
+  let activeRoomId = null;
+  let isOnlinePvP = false;
+  let localReady = false;
+  let opponentReady = false;
+  let incomingDrawOffer = false;
   let eloRecordedForMatch = false;
   let timeControlSec = 300; // 600 | 300 | 180 (default 5 min)
   let clocks = { w: 300000, b: 300000 };
@@ -138,27 +144,54 @@
   let profileLayout = 'side';    // 'side' | 'window'
   let viewingPerson = null;      // null = own profile, else friend/opponent object
 
+  function getLocalPlayerPayload() {
+    const acc = Social.loadAccount();
+    return {
+      id: acc.playerId,
+      name: acc.username,
+      elo: Elo.loadProfile(currentVariantId).elo,
+      preset: acc.avatarPreset || 'tacticianBlue'
+    };
+  }
+
   function updateHeaderAccount() {
     const acc = Social.loadAccount();
     headerUsernameEl.textContent = acc.username;
-    headerAvatarDotEl.style.background = acc.accentColor || '#4f9cf9';
+    headerAvatarDotEl.style.background = Social.sanitizeHexColor(acc.accentColor, '#4f9cf9');
+    if (Net && Net.isConnected()) {
+      Net.send({ type: 'hello', player: getLocalPlayerPayload() });
+    }
   }
   updateHeaderAccount();
 
-  function getBannerStyle(p) {
-    if (p.bannerMode === 'url' && p.bannerUrl) {
-      return `background-image: url('${p.bannerUrl.replace(/'/g, '%27')}');`;
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function applyBannerStyle(bannerEl, p) {
+    if (!bannerEl) return;
+    const safeUrl = p.bannerMode === 'url' ? Social.sanitizeImageUrl(p.bannerUrl) : '';
+    if (safeUrl) {
+      bannerEl.style.backgroundImage = `url("${safeUrl.replace(/"/g, '%22')}")`;
+      return;
     }
     const preset = Social.BANNER_PRESETS[p.bannerPreset] || Social.BANNER_PRESETS.slateGrid;
-    return `background: ${preset.css};`;
+    bannerEl.style.background = preset.css;
   }
 
   function getAvatarHtml(p) {
-    if (p.avatarMode === 'url' && p.avatarUrl) {
-      return `<img src="${p.avatarUrl}" alt="${p.username}" />`;
+    const safeAccent = Social.sanitizeHexColor(p.accentColor, '#4f9cf9');
+    const safeUrl = p.avatarMode === 'url' ? Social.sanitizeImageUrl(p.avatarUrl) : '';
+    if (safeUrl) {
+      return `<img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(p.username)}" />`;
     }
     const preset = Social.AVATAR_PRESETS[p.avatarPreset] || Social.AVATAR_PRESETS.grid;
-    return `<span style="color:${p.accentColor || '#4f9cf9'};">${preset.icon}</span>`;
+    return `<span style="color:${safeAccent};">${escapeHtml(preset.icon)}</span>`;
   }
 
   function renderProfileHub() {
@@ -188,27 +221,30 @@
     let bodyHtml = '';
 
     if (!isOwn || profileTab === 'showcase') {
+      const safeAccent = Social.sanitizeHexColor(p.accentColor, '#4f9cf9');
+      const safeShowcaseImg = Social.sanitizeImageUrl(p.showcaseImageUrl);
+      const safeFit = p.showcaseFit === 'contain' ? 'contain' : 'cover';
       bodyHtml = `
-        <div class="profile-banner-box" style="${getBannerStyle(p)}"></div>
+        <div class="profile-banner-box" id="profile-banner-box"></div>
         <div class="profile-identity-row">
-          <div class="profile-avatar" style="border-color:${p.accentColor || '#4f9cf9'};">${getAvatarHtml(p)}</div>
+          <div class="profile-avatar" style="border-color:${safeAccent};">${getAvatarHtml(p)}</div>
           <div style="padding-bottom:4px;">
-            <strong style="font-size:1.15rem;">${p.username}</strong>
-            <div class="elo-sub">${p.playerId}${isOwn && ownAcc.isGuest ? ' - Guest Account' : ''}</div>
+            <strong style="font-size:1.15rem;">${escapeHtml(p.username)}</strong>
+            <div class="elo-sub">${escapeHtml(p.playerId)}${isOwn && ownAcc.isGuest ? ' - Guest Account' : ''}</div>
           </div>
         </div>
-        <p style="font-size:0.86rem; color:#cbd5e1; padding:0 4px;">${p.bio || ''}</p>
+        <p style="font-size:0.86rem; color:#cbd5e1; padding:0 4px;">${escapeHtml(p.bio || '')}</p>
         <div class="profile-elo-strip">
-          <div class="elo-mini-card"><span>Pocket Chess</span><strong>${pocketElo}</strong></div>
-          <div class="elo-mini-card"><span>Draft &amp; Deploy</span><strong>${draftElo}</strong></div>
-          <div class="elo-mini-card"><span>Evolution</span><strong>${evoElo}</strong></div>
+          <div class="elo-mini-card"><span>Pocket Chess</span><strong>${Number(pocketElo) || 400}</strong></div>
+          <div class="elo-mini-card"><span>Draft &amp; Deploy</span><strong>${Number(draftElo) || 400}</strong></div>
+          <div class="elo-mini-card"><span>Evolution</span><strong>${Number(evoElo) || 400}</strong></div>
         </div>
-        <div class="showcase-box" style="border-color:${p.accentColor || 'var(--border)'};">
-          <strong style="font-size:0.95rem; color:${p.accentColor || '#fff'};">${p.showcaseTitle || 'Featured Showcase'}</strong>
-          <p style="font-size:0.84rem; color:#cbd5e1;">${p.showcaseText || ''}</p>
+        <div class="showcase-box" style="border-color:${safeAccent};">
+          <strong style="font-size:0.95rem; color:${safeAccent};">${escapeHtml(p.showcaseTitle || 'Featured Showcase')}</strong>
+          <p style="font-size:0.84rem; color:#cbd5e1;">${escapeHtml(p.showcaseText || '')}</p>
           ${
-            p.showcaseImageUrl
-              ? `<div class="showcase-img-frame"><img src="${p.showcaseImageUrl}" style="transform:${imgTransform}; object-fit:${p.showcaseFit || 'cover'};" alt="Showcase" /></div>`
+            safeShowcaseImg
+              ? `<div class="showcase-img-frame"><img src="${escapeHtml(safeShowcaseImg)}" style="transform:${imgTransform}; object-fit:${safeFit};" alt="Showcase" /></div>`
               : ''
           }
         </div>
@@ -229,13 +265,13 @@
                     f => `
             <div class="friend-row">
               <div class="friend-meta">
-                <strong>${f.name} <span class="elo-sub">${f.id}</span></strong>
-                <span>Rivalry: ${f.wins}W - ${f.draws}D - ${f.losses}L (Unranked)</span>
+                <strong>${escapeHtml(f.name)} <span class="elo-sub">${escapeHtml(f.id)}</span></strong>
+                <span>Rivalry: ${Number(f.wins) || 0}W - ${Number(f.draws) || 0}D - ${Number(f.losses) || 0}L (Unranked)</span>
               </div>
               <div class="friend-actions">
-                <button class="btn btn-secondary btn-sm" data-view-friend="${f.id}">Profile</button>
-                <button class="btn btn-primary btn-sm" data-challenge-id="${f.id}">Challenge</button>
-                <button class="btn btn-secondary btn-sm" data-remove-id="${f.id}">×</button>
+                <button class="btn btn-secondary btn-sm" data-view-friend="${escapeHtml(f.id)}">Profile</button>
+                <button class="btn btn-primary btn-sm" data-challenge-id="${escapeHtml(f.id)}">Challenge</button>
+                <button class="btn btn-secondary btn-sm" data-remove-id="${escapeHtml(f.id)}">×</button>
               </div>
             </div>`
                   )
@@ -255,8 +291,8 @@
                     (h, idx) => `
             <div class="friend-row">
               <div class="friend-meta">
-                <strong>${h.opponentName} <span class="elo-sub">(${h.opponentElo} Elo)</span></strong>
-                <span>${h.variantName} - ${h.result} ${h.eloDeltaText || ''} - ${h.time}</span>
+                <strong>${escapeHtml(h.opponentName)} <span class="elo-sub">(${Number(h.opponentElo) || 400} Elo)</span></strong>
+                <span>${escapeHtml(h.variantName)} - ${escapeHtml(h.result)} ${escapeHtml(h.eloDeltaText || '')} - ${escapeHtml(h.time)}</span>
               </div>
               <div class="friend-actions">
                 <button class="btn btn-secondary btn-sm" data-view-hist="${idx}">Profile</button>
@@ -298,8 +334,8 @@
 
           <div class="field-stack">
             <span>Username &amp; Bio</span>
-            <input id="cust-name" type="text" value="${ownAcc.username}" maxlength="18" />
-            <input id="cust-bio" type="text" value="${ownAcc.bio}" maxlength="100" placeholder="Short bio" />
+            <input id="cust-name" type="text" value="${escapeHtml(ownAcc.username)}" maxlength="18" />
+            <input id="cust-bio" type="text" value="${escapeHtml(ownAcc.bio)}" maxlength="100" placeholder="Short bio" />
           </div>
 
           <div class="field-stack">
@@ -312,8 +348,8 @@
                 )
                 .join('')}
             </div>
-            <input id="cust-av-url" type="url" value="${ownAcc.avatarUrl}" placeholder="Paste custom avatar image URL..." />
-            <input id="cust-av-file" type="file" accept="image/*" />
+            <input id="cust-av-url" type="url" value="${escapeHtml(ownAcc.avatarUrl)}" placeholder="Paste custom avatar image URL..." />
+            <input id="cust-av-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
           </div>
 
           <div class="field-stack">
@@ -322,21 +358,21 @@
               ${Object.entries(Social.BANNER_PRESETS)
                 .map(
                   ([id, bn]) =>
-                    `<button class="seg-btn ${ownAcc.bannerMode === 'preset' && ownAcc.bannerPreset === id ? 'active' : ''}" data-bn-preset="${id}">${bn.name}</button>`
+                    `<button class="seg-btn ${ownAcc.bannerMode === 'preset' && ownAcc.bannerPreset === id ? 'active' : ''}" data-bn-preset="${id}">${escapeHtml(bn.name)}</button>`
                 )
                 .join('')}
             </div>
-            <input id="cust-bn-url" type="url" value="${ownAcc.bannerUrl}" placeholder="Paste custom banner image URL..." />
-            <input id="cust-bn-file" type="file" accept="image/*" />
+            <input id="cust-bn-url" type="url" value="${escapeHtml(ownAcc.bannerUrl)}" placeholder="Paste custom banner image URL..." />
+            <input id="cust-bn-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
           </div>
 
           <div class="showcase-box">
             <span class="menu-section-label" style="margin:0;">Custom Showcase (Text &amp; Oriented Image)</span>
             <div class="field-stack">
-              <input id="cust-sc-title" type="text" value="${ownAcc.showcaseTitle}" maxlength="40" placeholder="Showcase Title" />
-              <textarea id="cust-sc-text" rows="2" maxlength="220" placeholder="Custom showcase text...">${ownAcc.showcaseText}</textarea>
-              <input id="cust-sc-url" type="url" value="${ownAcc.showcaseImageUrl}" placeholder="Paste showcase image URL..." />
-              <input id="cust-sc-file" type="file" accept="image/*" />
+              <input id="cust-sc-title" type="text" value="${escapeHtml(ownAcc.showcaseTitle)}" maxlength="40" placeholder="Showcase Title" />
+              <textarea id="cust-sc-text" rows="2" maxlength="220" placeholder="Custom showcase text...">${escapeHtml(ownAcc.showcaseText)}</textarea>
+              <input id="cust-sc-url" type="url" value="${escapeHtml(ownAcc.showcaseImageUrl)}" placeholder="Paste showcase image URL..." />
+              <input id="cust-sc-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
             </div>
             <div class="seg-row">
               <button class="seg-btn" id="btn-sc-rotate">Rotate (${ownAcc.showcaseRotate}°)</button>
@@ -351,6 +387,7 @@
     }
 
     profileHubBodyEl.innerHTML = tabsHtml + bodyHtml;
+    applyBannerStyle(document.getElementById('profile-banner-box'), p);
 
     // Bind profile hub events
     if (!isOwn) {
@@ -465,9 +502,18 @@
           el.addEventListener('change', () => {
             const file = el.files && el.files[0];
             if (!file) return;
+            if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+              showToast('Please upload a PNG, JPEG, WebP, or GIF image.');
+              return;
+            }
             const reader = new FileReader();
             reader.onload = () => {
-              const patch = { [fieldUrl]: String(reader.result) };
+              const safeDataUrl = Social.sanitizeImageUrl(String(reader.result));
+              if (!safeDataUrl) {
+                showToast('Invalid image file.');
+                return;
+              }
+              const patch = { [fieldUrl]: safeDataUrl };
               if (fieldMode) patch[fieldMode] = 'url';
               Social.updateProfile(patch);
               renderProfileHub();
@@ -644,6 +690,15 @@
     stopClockLoop();
     aiBusy = false;
     btnCancelQueue.hidden = true;
+    if (Net) {
+      Net.leaveQueue();
+      if (activeRoomId) Net.leaveRoom(activeRoomId);
+    }
+    activeRoomId = null;
+    isOnlinePvP = false;
+    localReady = false;
+    opponentReady = false;
+    incomingDrawOffer = false;
     if (menuOpponent === 'friend') menuOpponent = 'ai';
 
     const wasInGame = currentScreen === 'game';
@@ -691,6 +746,8 @@
       .join('');
 
     const showOnlineTime = menuOpponent === 'online';
+    const netConnected = Net && Net.isConnected();
+    const netCount = Net ? Net.getOnlineCount() : 0;
 
     homeMenuEl.innerHTML = `
       <div class="menu-layout">
@@ -713,7 +770,7 @@
               </button>
               <button class="mode-pill ${menuOpponent === 'online' ? 'active' : ''}" data-select-opponent="online">
                 <strong>Online</strong>
-                <span>Ranked (+/-40 Elo)</span>
+                <span>${netConnected ? `Tailnet Live (${netCount})` : 'Ranked (+/-40 Elo)'}</span>
               </button>
             </div>
 
@@ -726,11 +783,25 @@
                   <button class="seg-btn ${timeControlSec === 180 ? 'active' : ''}" data-menu-time="180">3 min</button>
                 </div>
               </div>
+              ${
+                netConnected
+                  ? `<div style="grid-column: 1 / -1; display:flex; flex-direction:column; gap:8px; margin-top:4px;">
+                      <span class="menu-section-label">Tailscale Room &amp; Friend Invite</span>
+                      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button id="btn-create-room" class="btn btn-secondary btn-sm" type="button">Create Private Room</button>
+                        <input id="room-code-input" type="text" placeholder="Room Code (SC-XXXX)" maxlength="10" style="flex:1; min-width:130px; background:var(--surface-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:6px 10px; text-transform:uppercase;" />
+                        <button id="btn-join-room" class="btn btn-secondary btn-sm" type="button">Join</button>
+                      </div>
+                    </div>`
+                  : `<div style="grid-column: 1 / -1;">
+                      <span class="elo-sub">Tip: Run <code>node server.js</code> and share your Tailscale URL to play live with friends!</span>
+                    </div>`
+              }
             </div>
           </div>
 
           <button id="btn-start-match" class="btn btn-primary btn-lg">
-            ${showOnlineTime ? 'Find Ranked Match' : 'Start Match'}
+            ${showOnlineTime ? (netConnected ? 'Find Match (Tailnet / AI)' : 'Find Ranked Match') : 'Start Match'}
           </button>
         </div>
 
@@ -791,12 +862,51 @@
     document.getElementById('btn-start-match').addEventListener('click', () => {
       onlineOpponent = null;
       activeFriend = null;
+      activeRoomId = null;
+      isOnlinePvP = false;
       if (menuOpponent === 'online') {
         startOnlineQueue();
         return;
       }
       beginMatchTransition();
     });
+
+    const createRoomBtn = document.getElementById('btn-create-room');
+    if (createRoomBtn) {
+      createRoomBtn.addEventListener('click', () => {
+        if (!Net || !Net.isConnected()) return showToast('Tailscale server not connected.');
+        stopPreviewLoop();
+        clearTimeout(transitionTimer);
+        clearTimeout(queueTimer);
+        currentScreen = 'loading';
+        loadingTitleEl.textContent = 'Creating Private Room...';
+        loadingSubEl.textContent = 'Generating Tailscale invite link...';
+        btnCancelQueue.hidden = false;
+        homeMenuEl.hidden = true;
+        loadingScreenEl.hidden = false;
+        Net.createRoom(currentVariantId, timeControlSec, getLocalPlayerPayload(), Math.random() < 0.5 ? 'w' : 'b');
+      });
+    }
+
+    const joinRoomBtn = document.getElementById('btn-join-room');
+    const roomCodeInput = document.getElementById('room-code-input');
+    if (joinRoomBtn && roomCodeInput) {
+      joinRoomBtn.addEventListener('click', () => {
+        const code = roomCodeInput.value.trim().toUpperCase();
+        if (!code) return showToast('Enter a room code (e.g. SC-ABCD).');
+        if (!Net || !Net.isConnected()) return showToast('Tailscale server not connected.');
+        stopPreviewLoop();
+        clearTimeout(transitionTimer);
+        clearTimeout(queueTimer);
+        currentScreen = 'loading';
+        loadingTitleEl.textContent = `Joining Room ${code}...`;
+        loadingSubEl.textContent = 'Connecting over Tailscale...';
+        btnCancelQueue.hidden = false;
+        homeMenuEl.hidden = true;
+        loadingScreenEl.hidden = false;
+        Net.joinRoom(code, getLocalPlayerPayload());
+      });
+    }
   }
 
   function startOnlineQueue() {
@@ -809,8 +919,9 @@
     const minElo = Math.max(100, userElo - 40);
     const maxElo = userElo + 40;
     const v = window.VARIANTS[currentVariantId];
+    const netLive = Net && Net.isConnected();
 
-    loadingTitleEl.textContent = 'Searching for Opponent...';
+    loadingTitleEl.textContent = netLive ? 'Searching Tailnet Queue...' : 'Searching for Opponent...';
     loadingSubEl.textContent = `${v.name} (${timeControlSec / 60} min) - Range: ${minElo} to ${maxElo} Elo`;
     btnCancelQueue.hidden = false;
 
@@ -822,13 +933,18 @@
       loadingScreenEl.hidden = false;
       loadingScreenEl.classList.add('anim-slide-in');
 
-      // Search 4.5s for real players, then fall back to humanized AI within +/- 40 Elo
+      if (netLive) {
+        Net.joinQueue(currentVariantId, timeControlSec, getLocalPlayerPayload());
+      }
+
+      // Search 4.5s for real players on Tailnet, then fall back to humanized AI within +/- 40 Elo
       queueTimer = setTimeout(() => {
-        if (currentScreen !== 'loading') return;
+        if (currentScreen !== 'loading' || isOnlinePvP) return;
+        if (netLive) Net.leaveQueue();
         onlineOpponent = Social.pickOnlineFallbackOpponent(userElo);
         playerColor = Math.random() < 0.5 ? 'w' : 'b';
         btnCancelQueue.hidden = true;
-        loadingTitleEl.textContent = 'Match Found!';
+        loadingTitleEl.textContent = 'Match Found (AI Opponent)!';
         loadingSubEl.textContent = `${onlineOpponent.name} (${onlineOpponent.elo} Elo)`;
 
         transitionTimer = setTimeout(() => {
@@ -941,6 +1057,12 @@
       aiSettingsBodyEl.hidden = true;
       localSettingsNoteEl.hidden = false;
       localSettingsNoteEl.textContent = 'Local 2-Player Pass & Play. Click Offer Draw twice to confirm a draw.';
+    } else if (isOnlinePvP && onlineOpponent) {
+      matchAiElo = onlineOpponent.elo;
+      matchTypeTagEl.textContent = `Tailnet PvP`;
+      aiSettingsBodyEl.hidden = true;
+      localSettingsNoteEl.hidden = false;
+      localSettingsNoteEl.textContent = `Live Tailscale Match vs ${onlineOpponent.name} (${onlineOpponent.elo} Elo) - Room ${activeRoomId}`;
     } else if (menuOpponent === 'online' && onlineOpponent) {
       matchAiElo = onlineOpponent.elo;
       matchTypeTagEl.textContent = `Ranked ${onlineOpponent.elo}`;
@@ -973,10 +1095,18 @@
   function showReadyBanner() {
     readyPending = true;
     bannerLocked = true;
+    localReady = false;
+    opponentReady = false;
     resultTitleEl.textContent = 'Match Ready';
-    resultSubtitleEl.textContent = isLocal2P()
-      ? 'White & Black: Click Ready when you are both set.'
-      : 'Click Ready to begin the match (or Leave to return to menu).';
+    if (isOnlinePvP) {
+      resultSubtitleEl.textContent = `Playing as ${playerColor === 'w' ? 'White' : 'Black'} vs ${onlineOpponent ? onlineOpponent.name : 'Opponent'}. Click Ready!`;
+    } else {
+      resultSubtitleEl.textContent = isLocal2P()
+        ? 'White & Black: Click Ready when you are both set.'
+        : 'Click Ready to begin the match (or Leave to return to menu).';
+    }
+    btnReadyUp.disabled = false;
+    btnReadyUp.textContent = 'Ready';
     bannerActionsEl.hidden = false;
     boardResultBannerEl.hidden = false;
   }
@@ -1086,6 +1216,17 @@
   btnReadyUp.addEventListener('click', e => {
     e.stopPropagation();
     if (!readyPending) return;
+    if (isOnlinePvP) {
+      if (localReady) return;
+      localReady = true;
+      btnReadyUp.disabled = true;
+      btnReadyUp.textContent = opponentReady ? 'Starting...' : 'Waiting...';
+      resultSubtitleEl.textContent = opponentReady
+        ? 'Both players ready! Starting match...'
+        : 'Waiting for opponent to click Ready...';
+      Net.sendReady(activeRoomId);
+      return;
+    }
     readyPending = false;
     bannerLocked = false;
     bannerActionsEl.hidden = true;
@@ -1460,10 +1601,16 @@
     btnResetView.disabled = isLive() || aiBusy || bannerLocked;
     moveCountEl.textContent = `Move ${viewIndex} / ${timeline.length - 1}`;
 
-    const matchActive = !readyPending && !analysisMode && timeline[timeline.length - 1].status === 'playing';
-    btnResign.disabled = !matchActive || aiBusy;
-    btnOfferDraw.disabled = !matchActive || aiBusy || drawOfferedThisTurn;
-    if (!drawConfirmPending) {
+    if (!matchActive || aiBusy) {
+      btnResign.disabled = true;
+      btnOfferDraw.disabled = true;
+    } else {
+      btnResign.disabled = false;
+      btnOfferDraw.disabled = !incomingDrawOffer && drawOfferedThisTurn;
+    }
+    if (incomingDrawOffer) {
+      btnOfferDraw.textContent = 'Accept Draw';
+    } else if (!drawConfirmPending) {
       btnOfferDraw.textContent = 'Offer Draw';
     }
   }
@@ -1687,6 +1834,19 @@
 
     playMoveAudio(move, nextState);
 
+    if (isOnlinePvP) {
+      const movingColor = baseState.turn;
+      if (movingColor === playerColor) {
+        Net.sendMove(activeRoomId, move, clocks);
+      }
+      if (nextState.status !== 'playing') {
+        Net.sendGameOver(activeRoomId);
+        handleGameEnd(nextState);
+      }
+      render();
+      return;
+    }
+
     if (nextState.status !== 'playing') {
       handleGameEnd(nextState);
       render();
@@ -1858,9 +2018,12 @@
 
   boardResultBannerEl.addEventListener('click', dismissResultBanner);
 
-  // Resign & Offer Draw (with 2-Player Draw Confirmation)
+  // Resign & Offer Draw (with 2-Player Draw Confirmation & Online PvP)
   btnResign.addEventListener('click', () => {
     if (readyPending || aiBusy || analysisMode || timeline[timeline.length - 1].status !== 'playing') return;
+    if (isOnlinePvP) {
+      Net.sendResign(activeRoomId);
+    }
     const live = cloneState(timeline[timeline.length - 1]);
     const resigningColor = isLocal2P() ? live.turn : playerColor;
     live.status = 'resigned';
@@ -1873,7 +2036,32 @@
   });
 
   btnOfferDraw.addEventListener('click', () => {
-    if (readyPending || aiBusy || analysisMode || drawOfferedThisTurn || timeline[timeline.length - 1].status !== 'playing') return;
+    if (readyPending || aiBusy || analysisMode || timeline[timeline.length - 1].status !== 'playing') return;
+
+    if (isOnlinePvP) {
+      if (incomingDrawOffer) {
+        incomingDrawOffer = false;
+        Net.sendDrawAccept(activeRoomId);
+        const live = cloneState(timeline[timeline.length - 1]);
+        live.status = 'draw';
+        live.drawReason = 'agreement';
+        live.winner = null;
+        timeline[timeline.length - 1] = live;
+        viewIndex = timeline.length - 1;
+        Sound.playGameOver();
+        handleGameEnd(live);
+        render();
+        return;
+      }
+      if (drawOfferedThisTurn) return;
+      drawOfferedThisTurn = true;
+      Net.sendDrawOffer(activeRoomId);
+      showToast('Draw offer sent to opponent.');
+      render();
+      return;
+    }
+
+    if (drawOfferedThisTurn) return;
 
     if (isLocal2P() && !drawConfirmPending) {
       drawConfirmPending = true;
@@ -1998,6 +2186,15 @@
 
   btnRestart.addEventListener('click', () => {
     if (aiBusy) return;
+    if (isOnlinePvP) {
+      if (timeline[timeline.length - 1].status === 'playing') {
+        showToast('Finish or resign the current online game first.');
+        return;
+      }
+      Net.sendRematch(activeRoomId);
+      showToast('Rematch requested! Waiting for opponent...');
+      return;
+    }
     startNewGame();
   });
 
@@ -2005,6 +2202,221 @@
     if (aiBusy) return;
     showMenu();
   });
+
+  // ==================== TAILSCALE MULTIPLAYER EVENTS ====================
+  if (Net) {
+    let pendingInviteRoom = new URLSearchParams(window.location.search).get('room');
+    if (pendingInviteRoom) {
+      pendingInviteRoom = pendingInviteRoom.trim().toUpperCase();
+    }
+
+    Net.on('status', () => {
+      if (currentScreen === 'menu') renderMenu();
+      if (pendingInviteRoom && Net.isConnected()) {
+        const code = pendingInviteRoom;
+        pendingInviteRoom = null;
+        window.history.replaceState({}, '', window.location.pathname);
+        stopPreviewLoop();
+        currentScreen = 'loading';
+        loadingTitleEl.textContent = `Joining Room ${code}...`;
+        loadingSubEl.textContent = 'Connecting via Tailscale invite link...';
+        btnCancelQueue.hidden = false;
+        homeMenuEl.hidden = true;
+        loadingScreenEl.hidden = false;
+        Net.joinRoom(code, getLocalPlayerPayload());
+      }
+    });
+
+    Net.on('room_created', data => {
+      if (currentScreen !== 'loading') return;
+      activeRoomId = data.roomId;
+      const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(data.roomId)}`;
+      loadingTitleEl.textContent = `Room ${data.roomId} Ready`;
+      loadingSubEl.textContent = `Share this Tailscale link or code with a friend: ${inviteUrl}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(inviteUrl).then(() => {
+          showToast(`Invite link copied! Room: ${data.roomId}`);
+        }).catch(() => {
+          showToast(`Room ${data.roomId} created! Share the URL.`);
+        });
+      }
+    });
+
+    Net.on('room_error', data => {
+      showToast(data.error || 'Could not join room.');
+      showMenu();
+    });
+
+    Net.on('match_found', data => {
+      clearTimeout(queueTimer);
+      clearTimeout(transitionTimer);
+      activeRoomId = data.roomId;
+      isOnlinePvP = true;
+      menuOpponent = 'online';
+      currentVariantId = data.variantId || currentVariantId;
+      timeControlSec = Number(data.timeControlSec) || timeControlSec;
+      playerColor = data.color === 'b' ? 'b' : 'w';
+      onlineOpponent = data.opponent;
+      btnCancelQueue.hidden = true;
+
+      loadingTitleEl.textContent = 'Opponent Connected!';
+      loadingSubEl.textContent = `${onlineOpponent.name} (${onlineOpponent.elo} Elo) - Room ${activeRoomId}`;
+
+      transitionTimer = setTimeout(() => {
+        clearAnimClasses(loadingScreenEl);
+        loadingScreenEl.classList.add('anim-slide-out');
+        transitionTimer = setTimeout(() => {
+          revealGameView('anim-slide-in');
+        }, 240);
+      }, 650);
+    });
+
+    Net.on('opponent_ready', () => {
+      opponentReady = true;
+      if (readyPending && !localReady) {
+        resultSubtitleEl.textContent = `${onlineOpponent ? onlineOpponent.name : 'Opponent'} is ready! Click Ready to start.`;
+      }
+    });
+
+    Net.on('match_start', () => {
+      if (!isOnlinePvP) return;
+      readyPending = false;
+      bannerLocked = false;
+      btnReadyUp.disabled = false;
+      btnReadyUp.textContent = 'Ready';
+      bannerActionsEl.hidden = true;
+      boardResultBannerEl.hidden = true;
+      startClockLoop();
+      render();
+      showToast('Match started!');
+    });
+
+    Net.on('opponent_move', data => {
+      if (!isOnlinePvP || currentScreen !== 'game') return;
+      const live = timeline[timeline.length - 1];
+      if (!live || live.status !== 'playing') return;
+
+      if (data.clocks && typeof data.clocks.w === 'number' && typeof data.clocks.b === 'number') {
+        clocks.w = data.clocks.w;
+        clocks.b = data.clocks.b;
+      }
+
+      const legalOpp = getLegalMoves(live, live.turn);
+      const m = data.move;
+      const matched = legalOpp.find(cand => {
+        if (m.kind === 'drop') {
+          return cand.kind === 'drop' && cand.piece === m.piece && cand.to.r === m.to.r && cand.to.c === m.to.c;
+        }
+        return (
+          cand.kind === 'move' &&
+          cand.from.r === m.from.r &&
+          cand.from.c === m.from.c &&
+          cand.to.r === m.to.r &&
+          cand.to.c === m.to.c &&
+          (cand.promotion || null) === (m.promotion || null)
+        );
+      });
+
+      if (!matched) return;
+      const nextState = makeMove(live, matched);
+      timeline.push(nextState);
+      viewIndex = timeline.length - 1;
+      drawOfferedThisTurn = false;
+      incomingDrawOffer = false;
+      playMoveAudio(matched, nextState);
+
+      if (nextState.status !== 'playing') {
+        queuedPremove = null;
+        handleGameEnd(nextState);
+        render();
+        return;
+      }
+
+      if (queuedPremove) {
+        const pm = queuedPremove;
+        queuedPremove = null;
+        const legalPlayer = getLegalMoves(nextState, playerColor);
+        const matchedPremove = legalPlayer.find(cand => {
+          if (pm.kind === 'drop') {
+            return cand.kind === 'drop' && cand.piece === pm.piece && cand.to.r === pm.to.r && cand.to.c === pm.to.c;
+          }
+          return (
+            cand.kind === 'move' &&
+            cand.from.r === pm.from.r &&
+            cand.from.c === pm.from.c &&
+            cand.to.r === pm.to.r &&
+            cand.to.c === pm.to.c
+          );
+        });
+        if (matchedPremove) {
+          executeMove(matchedPremove);
+          return;
+        }
+      }
+      render();
+    });
+
+    Net.on('opponent_resigned', data => {
+      if (!isOnlinePvP || currentScreen !== 'game') return;
+      const live = cloneState(timeline[timeline.length - 1]);
+      if (!live || live.status !== 'playing') return;
+      live.status = 'resigned';
+      live.winner = data.winner || playerColor;
+      timeline[timeline.length - 1] = live;
+      viewIndex = timeline.length - 1;
+      Sound.playGameOver();
+      handleGameEnd(live);
+      render();
+    });
+
+    Net.on('draw_offered', () => {
+      if (!isOnlinePvP || currentScreen !== 'game') return;
+      incomingDrawOffer = true;
+      showToast('Opponent offered a draw! Click "Accept Draw" to agree.');
+      render();
+    });
+
+    Net.on('draw_accepted', () => {
+      if (!isOnlinePvP || currentScreen !== 'game') return;
+      const live = cloneState(timeline[timeline.length - 1]);
+      if (!live || live.status !== 'playing') return;
+      live.status = 'draw';
+      live.drawReason = 'agreement';
+      live.winner = null;
+      timeline[timeline.length - 1] = live;
+      viewIndex = timeline.length - 1;
+      Sound.playGameOver();
+      handleGameEnd(live);
+      render();
+    });
+
+    Net.on('draw_declined', () => {
+      showToast('Opponent declined the draw offer.');
+    });
+
+    Net.on('opponent_rematch', () => {
+      showToast('Opponent wants a rematch! Click New Game to accept.');
+    });
+
+    Net.on('opponent_left', () => {
+      if (!isOnlinePvP) return;
+      showToast('Opponent disconnected from the match.');
+      if (currentScreen === 'game' && timeline.length > 0 && timeline[timeline.length - 1].status === 'playing') {
+        const live = cloneState(timeline[timeline.length - 1]);
+        live.status = 'resigned';
+        live.winner = playerColor;
+        timeline[timeline.length - 1] = live;
+        viewIndex = timeline.length - 1;
+        Sound.playGameOver();
+        handleGameEnd(live);
+        render();
+      }
+      isOnlinePvP = false;
+      activeRoomId = null;
+    });
+
+    Net.connect(getLocalPlayerPayload());
+  }
 
   showMenu();
 })();

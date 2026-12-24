@@ -74,6 +74,53 @@ window.ChessSocial = (() => {
     return String(Math.floor(Math.pow(10, n - 1) + Math.random() * (9 * Math.pow(10, n - 1))));
   }
 
+  function sanitizeHexColor(color, fallback = '#4f9cf9') {
+    return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color.trim())
+      ? color.trim()
+      : fallback;
+  }
+
+  function sanitizeImageUrl(url) {
+    if (typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (!trimmed) return '';
+    if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+      return trimmed;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.href;
+      }
+    } catch (_) {
+      // invalid URL
+    }
+    return '';
+  }
+
+  function sanitizeAccount(rawAcc) {
+    const base = defaultAccount();
+    const merged = { ...base, ...rawAcc };
+    merged.email = ''; // Never persist plaintext email in localStorage
+    merged.username = String(merged.username || base.username).trim().slice(0, 18) || base.username;
+    merged.playerId = /^#SC-[A-Z0-9]{4,8}$/i.test(String(merged.playerId || ''))
+      ? String(merged.playerId).toUpperCase()
+      : base.playerId;
+    merged.bio = String(merged.bio || '').trim().slice(0, 100);
+    merged.accentColor = sanitizeHexColor(merged.accentColor, base.accentColor);
+    merged.avatarUrl = sanitizeImageUrl(merged.avatarUrl);
+    merged.bannerUrl = sanitizeImageUrl(merged.bannerUrl);
+    merged.showcaseTitle = String(merged.showcaseTitle || '').trim().slice(0, 40);
+    merged.showcaseText = String(merged.showcaseText || '').trim().slice(0, 220);
+    merged.showcaseImageUrl = sanitizeImageUrl(merged.showcaseImageUrl);
+    merged.showcaseRotate = [0, 90, 180, 270].includes(Number(merged.showcaseRotate))
+      ? Number(merged.showcaseRotate)
+      : 0;
+    merged.showcaseFlip = Boolean(merged.showcaseFlip);
+    merged.showcaseFit = merged.showcaseFit === 'contain' ? 'contain' : 'cover';
+    return merged;
+  }
+
   function defaultAccount() {
     const idNum = randomDigits(4);
     return {
@@ -103,7 +150,7 @@ window.ChessSocial = (() => {
       const raw = localStorage.getItem(ACCOUNT_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.playerId) return { ...defaultAccount(), ...parsed };
+        if (parsed && parsed.playerId) return sanitizeAccount(parsed);
       }
     } catch (_) {
       // ignore
@@ -132,7 +179,7 @@ window.ChessSocial = (() => {
       return { ok: false, error: 'Username must be at least 3 characters.' };
     }
     acc.isGuest = false;
-    acc.email = cleanEmail;
+    acc.email = ''; // Do not persist plaintext email in localStorage
     acc.username = cleanName.slice(0, 18);
     if (acc.showcaseText.startsWith('Sign up with an email')) {
       acc.showcaseText = 'Ready for 6x6 ranked matches.';
@@ -148,19 +195,21 @@ window.ChessSocial = (() => {
       acc.username = patch.username.trim().slice(0, 18);
     }
     if (typeof patch.bio === 'string') acc.bio = patch.bio.trim().slice(0, 100);
-    if (typeof patch.accentColor === 'string') acc.accentColor = patch.accentColor;
-    if (patch.avatarMode) acc.avatarMode = patch.avatarMode;
-    if (patch.avatarPreset) acc.avatarPreset = patch.avatarPreset;
-    if (typeof patch.avatarUrl === 'string') acc.avatarUrl = patch.avatarUrl.trim();
-    if (patch.bannerMode) acc.bannerMode = patch.bannerMode;
-    if (patch.bannerPreset) acc.bannerPreset = patch.bannerPreset;
-    if (typeof patch.bannerUrl === 'string') acc.bannerUrl = patch.bannerUrl.trim();
+    if (typeof patch.accentColor === 'string') acc.accentColor = sanitizeHexColor(patch.accentColor, acc.accentColor);
+    if (patch.avatarMode) acc.avatarMode = patch.avatarMode === 'url' ? 'url' : 'preset';
+    if (patch.avatarPreset && AVATAR_PRESETS[patch.avatarPreset]) acc.avatarPreset = patch.avatarPreset;
+    if (typeof patch.avatarUrl === 'string') acc.avatarUrl = sanitizeImageUrl(patch.avatarUrl);
+    if (patch.bannerMode) acc.bannerMode = patch.bannerMode === 'url' ? 'url' : 'preset';
+    if (patch.bannerPreset && BANNER_PRESETS[patch.bannerPreset]) acc.bannerPreset = patch.bannerPreset;
+    if (typeof patch.bannerUrl === 'string') acc.bannerUrl = sanitizeImageUrl(patch.bannerUrl);
     if (typeof patch.showcaseTitle === 'string') acc.showcaseTitle = patch.showcaseTitle.trim().slice(0, 40);
     if (typeof patch.showcaseText === 'string') acc.showcaseText = patch.showcaseText.trim().slice(0, 220);
-    if (typeof patch.showcaseImageUrl === 'string') acc.showcaseImageUrl = patch.showcaseImageUrl.trim();
-    if (typeof patch.showcaseRotate === 'number') acc.showcaseRotate = patch.showcaseRotate;
+    if (typeof patch.showcaseImageUrl === 'string') acc.showcaseImageUrl = sanitizeImageUrl(patch.showcaseImageUrl);
+    if (typeof patch.showcaseRotate === 'number' && [0, 90, 180, 270].includes(patch.showcaseRotate)) {
+      acc.showcaseRotate = patch.showcaseRotate;
+    }
     if (typeof patch.showcaseFlip === 'boolean') acc.showcaseFlip = patch.showcaseFlip;
-    if (patch.showcaseFit) acc.showcaseFit = patch.showcaseFit;
+    if (patch.showcaseFit) acc.showcaseFit = patch.showcaseFit === 'contain' ? 'contain' : 'cover';
     saveAccount(acc);
     return acc;
   }
@@ -337,6 +386,8 @@ window.ChessSocial = (() => {
     BANNER_PRESETS,
     AVATAR_PRESETS,
     PROFILE_PRESETS,
+    sanitizeHexColor,
+    sanitizeImageUrl,
     loadAccount,
     upgradeWithEmail,
     updateProfile,
