@@ -1,40 +1,52 @@
 window.ChessElo = (() => {
-  const STORAGE_KEY = 'simplechess_profile_v1';
+  const STORAGE_KEY = 'simplechess_profiles_v2';
   const DEFAULT_ELO = 400;
   const MIN_ELO = 100;
 
-  function loadProfile() {
+  function emptyModeProfile() {
+    return { elo: DEFAULT_ELO, games: 0, wins: 0, draws: 0, losses: 0 };
+  }
+
+  function loadAllProfiles() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (typeof parsed.elo === 'number') {
+        if (parsed && typeof parsed === 'object') {
           return {
-            elo: Math.max(MIN_ELO, Math.round(parsed.elo)),
-            games: parsed.games || 0,
-            wins: parsed.wins || 0,
-            draws: parsed.draws || 0,
-            losses: parsed.losses || 0
+            pocket: { ...emptyModeProfile(), ...parsed.pocket },
+            draft: { ...emptyModeProfile(), ...parsed.draft },
+            evolution: { ...emptyModeProfile(), ...parsed.evolution }
           };
         }
       }
     } catch (_) {
       // ignore storage errors
     }
-    return { elo: DEFAULT_ELO, games: 0, wins: 0, draws: 0, losses: 0 };
+    return {
+      pocket: emptyModeProfile(),
+      draft: emptyModeProfile(),
+      evolution: emptyModeProfile()
+    };
   }
 
-  function saveProfile(profile) {
+  function saveAllProfiles(all) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
     } catch (_) {
       // ignore storage errors
     }
   }
 
-  // score: 1 = win, 0.5 = draw, 0 = loss
-  function recordMatch(opponentElo, score) {
-    const profile = loadProfile();
+  function loadProfile(variantId = 'pocket') {
+    const all = loadAllProfiles();
+    return all[variantId] || emptyModeProfile();
+  }
+
+  // Used for rated matches (online / future rated)
+  function recordMatch(variantId, opponentElo, score) {
+    const all = loadAllProfiles();
+    const profile = all[variantId] || emptyModeProfile();
     const expected = 1 / (1 + Math.pow(10, (opponentElo - profile.elo) / 400));
     const kFactor = profile.games < 10 ? 40 : 24;
     const delta = Math.round(kFactor * (score - expected));
@@ -48,7 +60,8 @@ window.ChessElo = (() => {
     else if (score === 0.5) profile.draws += 1;
     else profile.losses += 1;
 
-    saveProfile(profile);
+    all[variantId] = profile;
+    saveAllProfiles(all);
     return { profile, delta: actualDelta };
   }
 
@@ -56,7 +69,7 @@ window.ChessElo = (() => {
     if (mode === 'below') return Math.max(200, userElo - 150);
     if (mode === 'above') return Math.min(2200, userElo + 150);
     if (mode === 'custom') return Math.max(100, Math.min(2400, Number(customVal) || userElo));
-    return userElo; // 'equal'
+    return userElo;
   }
 
   return { loadProfile, recordMatch, getTargetElo };

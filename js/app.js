@@ -15,7 +15,11 @@
   let eloMode = 'equal'; // 'below' | 'equal' | 'above' | 'custom'
   let customEloValue = 400;
   let matchAiElo = 400;
-  let eloRecordedForMatch = false;
+  let timeControlSec = 300; // 600 | 300 | 180 (default 5 min)
+  let clocks = { w: 300000, b: 300000 };
+  let clockInterval = null;
+  let lastClockTick = 0;
+  let aiThinkTimer = null;
   let playerColor = 'w';
   let flipped = false;
 
@@ -77,6 +81,7 @@
   const turnTopEl = document.getElementById('turn-top');
   const aiThinkingTopEl = document.getElementById('ai-thinking-top');
   const capturedTopEl = document.getElementById('captured-top');
+  const clockTopEl = document.getElementById('clock-top');
 
   const dotBottomEl = document.getElementById('dot-bottom');
   const labelBottomEl = document.getElementById('label-bottom');
@@ -85,6 +90,7 @@
   const premoveIndicatorEl = document.getElementById('premove-indicator');
   const analysisIndicatorEl = document.getElementById('analysis-indicator');
   const capturedBottomEl = document.getElementById('captured-bottom');
+  const clockBottomEl = document.getElementById('clock-bottom');
 
   const reserveBottomEl = document.getElementById('reserve-bottom');
   const reserveBottomLabelEl = document.getElementById('reserve-bottom-label');
@@ -221,6 +227,8 @@
     clearTimeout(transitionTimer);
     clearTimeout(resultTimer);
     clearTimeout(drawConfirmTimer);
+    clearTimeout(aiThinkTimer);
+    stopClockLoop();
     aiBusy = false;
 
     const wasInGame = currentScreen === 'game';
@@ -312,16 +320,16 @@
 
           <div class="stats-grid">
             <div class="menu-card">
-              <span class="menu-section-label">Your Elo</span>
-              <div class="elo-badge">${Elo.loadProfile().elo}</div>
-              <div class="elo-sub">${Elo.loadProfile().games < 10 ? 'Provisional' : 'Established'} (${Elo.loadProfile().wins}W-${Elo.loadProfile().draws}D-${Elo.loadProfile().losses}L)</div>
+              <span class="menu-section-label">${v.name} Elo</span>
+              <div class="elo-badge">${Elo.loadProfile(currentVariantId).elo}</div>
+              <div class="elo-sub">${Elo.loadProfile(currentVariantId).games < 10 ? 'Provisional' : 'Established'} (${Elo.loadProfile(currentVariantId).wins}W-${Elo.loadProfile(currentVariantId).draws}D-${Elo.loadProfile(currentVariantId).losses}L)</div>
             </div>
             <div class="menu-card">
               <span class="menu-section-label">Leaderboard <span class="soon-pill">Preview</span></span>
               <div class="lb-list">
                 <div class="lb-row"><span>1. Grandmaster_AI</span><span>1840</span></div>
                 <div class="lb-row"><span>2. Tactician99</span><span>1615</span></div>
-                <div class="lb-row"><span>3. You</span><span>${Elo.loadProfile().elo}</span></div>
+                <div class="lb-row"><span>3. You</span><span>${Elo.loadProfile(currentVariantId).elo}</span></div>
               </div>
             </div>
           </div>
@@ -438,19 +446,33 @@
   }
 
   function renderMatchSettings() {
+    document.querySelectorAll('[data-time-sec]').forEach(btn => {
+      btn.classList.toggle('active', Number(btn.dataset.timeSec) === timeControlSec);
+    });
+
     if (isLocal2P()) {
       matchTypeTagEl.textContent = '2P Local';
       aiSettingsBodyEl.hidden = true;
       localSettingsNoteEl.hidden = false;
     } else {
-      const profile = Elo.loadProfile();
+      const profile = Elo.loadProfile(currentVariantId);
       matchAiElo = Elo.getTargetElo(profile.elo, eloMode, customEloValue);
       matchTypeTagEl.textContent = `AI ${matchAiElo} Elo`;
       aiSettingsBodyEl.hidden = false;
       localSettingsNoteEl.hidden = true;
       customEloRowEl.hidden = eloMode !== 'custom';
 
-      aiSettingsBodyEl.querySelectorAll('[data-elo-mode]').forEach(btn => {
+      document.querySelectorAll('[data-time-sec]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (aiBusy) return;
+      const sec = Number(btn.dataset.timeSec);
+      if (timeControlSec === sec) return;
+      timeControlSec = sec;
+      startNewGame();
+    });
+  });
+
+  aiSettingsBodyEl.querySelectorAll('[data-elo-mode]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.eloMode === eloMode);
       });
       aiSettingsBodyEl.querySelectorAll('[data-game-side]').forEach(btn => {
@@ -470,14 +492,82 @@
     boardResultBannerEl.hidden = false;
   }
 
+  function formatClock(ms) {
+    const clamped = Math.max(0, ms);
+    const totalSec = Math.ceil(clamped / 1000);
+    if (clamped < 20000 && clamped > 0) {
+      const sec = Math.floor(clamped / 1000);
+      const tenths = Math.floor((clamped % 1000) / 100);
+      return `0:${String(sec).padStart(2, '0')}.${tenths}`;
+    }
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function stopClockLoop() {
+    clearInterval(clockInterval);
+    clockInterval = null;
+  }
+
+  function renderClocksOnly() {
+    const live = timeline[timeline.length - 1];
+    const topColor = flipped ? 'w' : 'b';
+    const bottomColor = flipped ? 'b' : 'w';
+    const running = !readyPending && !analysisMode && live && live.status === 'playing';
+
+    clockTopEl.textContent = formatClock(clocks[topColor]);
+    clockBottomEl.textContent = formatClock(clocks[bottomColor]);
+
+    clockTopEl.classList.toggle('active', running && live.turn === topColor);
+    clockBottomEl.classList.toggle('active', running && live.turn === bottomColor);
+    clockTopEl.classList.toggle('low', clocks[topColor] < 20000);
+    clockBottomEl.classList.toggle('low', clocks[bottomColor] < 20000);
+  }
+
+  function startClockLoop() {
+    stopClockLoop();
+    lastClockTick = Date.now();
+    clockInterval = setInterval(() => {
+      if (currentScreen !== 'game' || readyPending || analysisMode) return;
+      const live = timeline[timeline.length - 1];
+      if (!live || live.status !== 'playing') {
+        stopClockLoop();
+        return;
+      }
+      const now = Date.now();
+      const dt = now - lastClockTick;
+      lastClockTick = now;
+      clocks[live.turn] = Math.max(0, clocks[live.turn] - dt);
+      renderClocksOnly();
+
+      if (clocks[live.turn] <= 0) {
+        stopClockLoop();
+        clearTimeout(aiThinkTimer);
+        aiBusy = false;
+        queuedPremove = null;
+        const ended = cloneState(live);
+        ended.status = 'timeout';
+        ended.winner = live.turn === 'w' ? 'b' : 'w';
+        timeline[timeline.length - 1] = ended;
+        viewIndex = timeline.length - 1;
+        Sound.playGameOver();
+        handleGameEnd(ended);
+        render();
+      }
+    }, 100);
+  }
+
   function startNewGame() {
     clearTimeout(resultTimer);
     clearTimeout(drawConfirmTimer);
+    clearTimeout(aiThinkTimer);
+    stopClockLoop();
     timeline = [createGame(currentVariantId)];
     viewIndex = 0;
     analysisMode = false;
     aiBusy = false;
-    eloRecordedForMatch = false;
+    clocks = { w: timeControlSec * 1000, b: timeControlSec * 1000 };
     drawOfferedThisTurn = false;
     drawConfirmPending = false;
     btnOfferDraw.textContent = 'Offer Draw';
@@ -499,6 +589,7 @@
     bannerLocked = false;
     bannerActionsEl.hidden = true;
     boardResultBannerEl.hidden = true;
+    startClockLoop();
     render();
     if (!isLocal2P() && playerColor === 'b') {
       triggerAiTurn(timeline[0]);
@@ -508,6 +599,16 @@
   btnLeaveMatch.addEventListener('click', e => {
     e.stopPropagation();
     showMenu();
+  });
+
+  document.querySelectorAll('[data-time-sec]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (aiBusy) return;
+      const sec = Number(btn.dataset.timeSec);
+      if (timeControlSec === sec) return;
+      timeControlSec = sec;
+      startNewGame();
+    });
   });
 
   aiSettingsBodyEl.querySelectorAll('[data-elo-mode]').forEach(btn => {
@@ -623,7 +724,7 @@
 
   function renderArrows() {
     const defs = arrowLayerEl.querySelector('defs').outerHTML;
-    let lines = '';
+    let shapes = '';
     for (const a of arrows) {
       const p1 = toVisual(a.from.r, a.from.c);
       const p2 = toVisual(a.to.r, a.to.c);
@@ -631,14 +732,33 @@
       const y1 = p1.vr * 100 + 50;
       const x2 = p2.vc * 100 + 50;
       const y2 = p2.vr * 100 + 50;
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      const len = Math.hypot(dx, dy);
-      const ex = x2 - (dx / len) * 16;
-      const ey = y2 - (dy / len) * 16;
-      lines += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="#10b981" stroke-width="13" stroke-linecap="round" marker-end="url(#arrowhead)" />`;
+
+      const dvc = p2.vc - p1.vc;
+      const dvr = p2.vr - p1.vr;
+      const isKnightL =
+        (Math.abs(dvc) === 2 && Math.abs(dvr) === 1) ||
+        (Math.abs(dvc) === 1 && Math.abs(dvr) === 2);
+
+      if (isKnightL) {
+        // Go 2 squares along the longer axis, then 90-degree corner to target
+        const mx = Math.abs(dvc) === 2 ? x2 : x1;
+        const my = Math.abs(dvc) === 2 ? y1 : y2;
+        const dx = x2 - mx;
+        const dy = y2 - my;
+        const len = Math.hypot(dx, dy);
+        const ex = x2 - (dx / len) * 16;
+        const ey = y2 - (dy / len) * 16;
+        shapes += `<path d="M ${x1} ${y1} L ${mx} ${my} L ${ex} ${ey}" fill="none" stroke="#10b981" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead)" />`;
+      } else {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        const ex = x2 - (dx / len) * 16;
+        const ey = y2 - (dy / len) * 16;
+        shapes += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="#10b981" stroke-width="13" stroke-linecap="round" marker-end="url(#arrowhead)" />`;
+      }
     }
-    arrowLayerEl.innerHTML = defs + lines;
+    arrowLayerEl.innerHTML = defs + shapes;
   }
 
   function renderBoard(displayState, legalMoves) {
@@ -787,7 +907,7 @@
       labelEl.textContent = `${color === 'w' ? 'White' : 'Black'} (Local)`;
     } else {
       labelEl.textContent = color === playerColor
-        ? `You (${Elo.loadProfile().elo})`
+        ? `You (${Elo.loadProfile(currentVariantId).elo})`
         : `AI (${matchAiElo})`;
     }
 
@@ -813,6 +933,7 @@
 
     renderBannerSide(dotTopEl, labelTopEl, turnTopEl, aiThinkingTopEl, capturedTopEl, topColor, displayState, diff);
     renderBannerSide(dotBottomEl, labelBottomEl, turnBottomEl, aiThinkingBottomEl, capturedBottomEl, bottomColor, displayState, diff);
+    renderClocksOnly();
 
     premoveIndicatorEl.hidden = !queuedPremove;
     analysisIndicatorEl.hidden = !analysisMode;
@@ -1065,17 +1186,33 @@
   function triggerAiTurn(stateBeforeAi) {
     aiBusy = true;
     render();
-    setTimeout(() => {
-      if (currentScreen !== 'game') {
+
+    const searchStart = Date.now();
+    const res = window.ChessAI.chooseMoveWithMeta(stateBeforeAi, matchAiElo);
+    const searchElapsed = Date.now() - searchStart;
+
+    let thinkDelayMs = 150;
+    if (res && res.move) {
+      const targetThink = window.ChessAI.computeHumanThinkMs(
+        stateBeforeAi,
+        res.move,
+        res.topGap,
+        clocks[getAiColor()],
+        timeControlSec * 1000
+      );
+      thinkDelayMs = Math.max(80, targetThink - searchElapsed);
+    }
+
+    aiThinkTimer = setTimeout(() => {
+      if (currentScreen !== 'game' || timeline[timeline.length - 1].status !== 'playing') {
         aiBusy = false;
         return;
       }
-      const aiMove = window.ChessAI.chooseMove(stateBeforeAi, matchAiElo);
-      if (aiMove) {
-        const afterAi = makeMove(stateBeforeAi, aiMove);
+      if (res && res.move) {
+        const afterAi = makeMove(stateBeforeAi, res.move);
         timeline.push(afterAi);
         viewIndex = timeline.length - 1;
-        playMoveAudio(aiMove, afterAi);
+        playMoveAudio(res.move, afterAi);
 
         if (afterAi.status !== 'playing') {
           aiBusy = false;
@@ -1110,7 +1247,7 @@
       }
       aiBusy = false;
       render();
-    }, 150);
+    }, thinkDelayMs);
   }
 
   function dismissResultBanner() {
@@ -1124,19 +1261,10 @@
   }
 
   function handleGameEnd(finalState) {
-    let eloText = '';
-    if (!isLocal2P() && !eloRecordedForMatch) {
-      eloRecordedForMatch = true;
-      let score = 0.5;
-      if (finalState.status === 'checkmate' || finalState.status === 'resigned') {
-        score = finalState.winner === playerColor ? 1 : 0;
-      }
-      const { profile, delta } = Elo.recordMatch(matchAiElo, score);
-      const sign = delta >= 0 ? '+' : '';
-      eloText = ` (${sign}${delta} Elo -> ${profile.elo})`;
-      renderMatchSettings();
-    }
+    stopClockLoop();
+    clearTimeout(aiThinkTimer);
 
+    // Practice matches vs AI do not modify Elo
     analysisMode = true;
     bannerLocked = true;
     bannerActionsEl.hidden = true;
@@ -1145,26 +1273,29 @@
       resultTitleEl.textContent = 'Checkmate!';
       resultSubtitleEl.textContent =
         (finalState.winner === 'w' ? 'White wins!' : 'Black wins!') +
-        eloText +
+        ' - Analysis unlocks shortly.';
+    } else if (finalState.status === 'timeout') {
+      resultTitleEl.textContent = 'Time Out!';
+      resultSubtitleEl.textContent =
+        (finalState.winner === 'w' ? 'White wins on time!' : 'Black wins on time!') +
         ' - Analysis unlocks shortly.';
     } else if (finalState.status === 'resigned') {
       resultTitleEl.textContent = 'Resignation';
       resultSubtitleEl.textContent =
         (finalState.winner === 'w' ? 'White wins by resignation!' : 'Black wins by resignation!') +
-        eloText +
         ' - Analysis unlocks shortly.';
     } else if (finalState.drawReason === 'agreement') {
       resultTitleEl.textContent = 'Draw by Agreement';
-      resultSubtitleEl.textContent = 'Both players agreed to a draw' + eloText + ' - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = 'Both players agreed to a draw - Analysis unlocks shortly.';
     } else if (finalState.drawReason === 'repetition') {
       resultTitleEl.textContent = 'Draw by Repetition';
-      resultSubtitleEl.textContent = 'Same position occurred 3 times' + eloText + ' - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = 'Same position occurred 3 times - Analysis unlocks shortly.';
     } else if (finalState.drawReason === 'thirty_move') {
       resultTitleEl.textContent = 'Draw by 30-Move Rule';
-      resultSubtitleEl.textContent = '30 moves without a pawn move or capture' + eloText + ' - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = '30 moves without a pawn move or capture - Analysis unlocks shortly.';
     } else {
       resultTitleEl.textContent = 'Stalemate - Draw';
-      resultSubtitleEl.textContent = 'Stalemate' + eloText + ' - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = 'Stalemate - Analysis unlocks shortly.';
     }
     clearTimeout(resultTimer);
     resultTimer = setTimeout(dismissResultBanner, 3800);

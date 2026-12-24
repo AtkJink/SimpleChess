@@ -44,11 +44,14 @@
           <div class="player-banner" id="banner-top">
             <div class="player-info">
               <span class="dot" id="dot-top"></span>
-              <span class="player-name" id="label-top">AI (Black)</span>
+              <span class="player-name" id="label-top">AI (400)</span>
               <span class="turn-pill" id="turn-top" hidden>Turn</span>
               <span class="status-pill" id="ai-thinking-top" hidden>Thinking...</span>
             </div>
-            <div class="captured-row" id="captured-top"></div>
+            <div class="banner-right">
+              <div class="captured-row" id="captured-top"></div>
+              <span class="clock-pill" id="clock-top">05:00</span>
+            </div>
           </div>
 
           <div class="board-wrapper" id="board-wrapper">
@@ -82,13 +85,16 @@
           <div class="player-banner" id="banner-bottom">
             <div class="player-info">
               <span class="dot" id="dot-bottom"></span>
-              <span class="player-name" id="label-bottom">You (White)</span>
+              <span class="player-name" id="label-bottom">You (400)</span>
               <span class="turn-pill" id="turn-bottom" hidden>Your Turn</span>
               <span class="status-pill" id="ai-thinking-bottom" hidden>Thinking...</span>
               <span class="premove-pill" id="premove-indicator" hidden>Premove Ready</span>
               <span class="analysis-pill" id="analysis-indicator" hidden>Sandbox (Both Sides)</span>
             </div>
-            <div class="captured-row" id="captured-bottom"></div>
+            <div class="banner-right">
+              <div class="captured-row" id="captured-bottom"></div>
+              <span class="clock-pill" id="clock-bottom">05:00</span>
+            </div>
           </div>
 
           <div id="reserve-bottom" class="reserve-tray" hidden>
@@ -130,6 +136,14 @@
             <div class="panel-header">
               <h3>Match Settings</h3>
               <span class="tag" id="match-type-tag">vs AI</span>
+            </div>
+            <div class="setting-row" style="margin-bottom: 12px;">
+              <span class="setting-label">Time Control</span>
+              <div class="seg-row">
+                <button class="seg-btn" data-time-sec="600">10 min</button>
+                <button class="seg-btn active" data-time-sec="300">5 min</button>
+                <button class="seg-btn" data-time-sec="180">3 min</button>
+              </div>
             </div>
             <div id="ai-settings-body" class="settings-body">
               <div class="setting-row">

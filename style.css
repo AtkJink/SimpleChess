@@ -652,6 +652,37 @@ body {
   border: 1px solid rgba(168, 85, 247, 0.35);
 }
 
+.banner-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.clock-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.94rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  min-width: 66px;
+  text-align: center;
+}
+
+.clock-pill.active {
+  color: #ffffff;
+  border-color: var(--accent);
+  background: rgba(79, 156, 249, 0.16);
+}
+
+.clock-pill.low {
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.16);
+}
+
 .captured-row {
   display: flex;
   align-items: center;

@@ -278,11 +278,11 @@ window.ChessAI = (() => {
     return { maxDepth: 7, budgetMs: 520, noise: 0 };
   }
 
-  function chooseMove(state, targetElo = 400) {
+  function chooseMoveWithMeta(state, targetElo = 400) {
     const aiColor = state.turn;
     const moves = window.ChessEngine.getLegalMoves(state);
     if (moves.length === 0) return null;
-    if (moves.length === 1) return moves[0];
+    if (moves.length === 1) return { move: moves[0], topGap: 500 };
 
     const { maxDepth, budgetMs, noise } = getSearchProfile(targetElo);
 
@@ -293,12 +293,14 @@ window.ChessAI = (() => {
     const variant = window.VARIANTS[state.variantId];
     let bestMove = moves[0];
     let bestMoveKey = '';
+    let topGap = 100;
 
     // Iterative Deepening
     for (let depth = 1; depth <= maxDepth; depth++) {
       const ordered = orderMoves([...moves], bestMoveKey, 0, variant);
       let iterBestMove = ordered[0];
       let iterBestScore = -Infinity;
+      let iterSecondScore = -Infinity;
       let completed = true;
 
       for (const move of ordered) {
@@ -312,22 +314,83 @@ window.ChessAI = (() => {
           score += (Math.random() - 0.5) * noise * 2;
         }
         if (score > iterBestScore) {
+          iterSecondScore = iterBestScore;
           iterBestScore = score;
           iterBestMove = move;
+        } else if (score > iterSecondScore) {
+          iterSecondScore = score;
         }
       }
 
       if (completed) {
         bestMove = iterBestMove;
         bestMoveKey = moveKey(bestMove);
+        topGap = iterSecondScore === -Infinity ? 300 : iterBestScore - iterSecondScore;
         if (iterBestScore > 90000) break;
       } else {
         break;
       }
     }
 
-    return bestMove;
+    return { move: bestMove, topGap };
   }
 
-  return { chooseMove, evaluate };
+  function computeHumanThinkMs(state, move, topGap, remainingMs, totalMs) {
+    const legalCount = window.ChessEngine.getLegalMoves(state).length;
+    if (legalCount <= 1) {
+      return Math.round(400 + Math.random() * 400);
+    }
+
+    const ply = state.history.length;
+    let nonKingMat = 0;
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < 6; c++) {
+        const p = state.board[r][c];
+        if (p && p.type !== 'K') nonKingMat += PIECE_VALUES[p.type];
+      }
+    }
+
+    // 1. Base time by game phase (in ms for a 10-min game)
+    let baseMs;
+    if (ply < 6) {
+      baseMs = 1600 + Math.random() * 2200; // Opening: 1.6s - 3.8s
+    } else if (nonKingMat < 1500 || ply >= 24) {
+      baseMs = 2000 + Math.random() * 3200; // Endgame: 2.0s - 5.2s
+    } else {
+      baseMs = 3000 + Math.random() * 4500; // Middlegame: 3.0s - 7.5s
+    }
+
+    // 2. Position complexity & move significance
+    if (topGap < 25) {
+      baseMs *= 1.35; // Close decision -> human hesitates
+    } else if (topGap > 220 && move && move.capture) {
+      baseMs *= 0.55; // Obvious recapture -> human plays quickly
+    }
+
+    if (window.ChessEngine.isInCheck(state.board, state.turn)) {
+      baseMs *= 1.15;
+    }
+
+    // 3. Scale by initial time control (10m = 1.0, 5m = 0.65, 3m = 0.44)
+    const tcScale = totalMs >= 540000 ? 1.0 : totalMs >= 270000 ? 0.65 : 0.44;
+    baseMs *= tcScale;
+
+    // 4. Time pressure compression when below 25% or < 35s
+    const ratio = remainingMs / Math.max(1, totalMs);
+    if (remainingMs < 35000 || ratio < 0.25) {
+      baseMs *= Math.max(0.25, Math.min(0.85, ratio * 2.5));
+    }
+
+    // 5. Hard safety caps so AI never flags or stalls too long
+    const maxCap = totalMs >= 540000 ? 9000 : totalMs >= 270000 ? 6000 : 4000;
+    const safeMax = Math.min(maxCap, Math.max(500, remainingMs * 0.3));
+    return Math.round(Math.max(450, Math.min(safeMax, baseMs)));
+  }
+
+  function chooseMove(state, targetElo = 400) {
+    const res = chooseMoveWithMeta(state, targetElo);
+    return res ? res.move : null;
+  }
+
+  return { chooseMove, chooseMoveWithMeta, computeHumanThinkMs, evaluate };
 })();
