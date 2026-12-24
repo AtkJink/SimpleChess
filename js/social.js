@@ -1,14 +1,101 @@
 window.ChessSocial = (() => {
-  const ACCOUNT_KEY = 'simplechess_account_v1';
-  const FRIENDS_KEY = 'simplechess_friends_v1';
+  const ACCOUNT_KEY = 'simplechess_account_v2';
+  const FRIENDS_KEY = 'simplechess_friends_v2';
+  const HISTORY_KEY = 'simplechess_history_v1';
 
   const FALLBACK_NAMES = [
     'Alex_M', 'Jordan99', 'Samira_K', 'LiamTactics', 'Maya_6x6',
     'Noah_Dev', 'Elena_V', 'Marcus_R', 'Chloe_B', 'Owen_K'
   ];
 
+  const BANNER_PRESETS = {
+    slateGrid: {
+      name: 'Slate 6x6 Grid',
+      css: 'linear-gradient(135deg, #171d27 0%, #243044 100%)'
+    },
+    tacticianBlue: {
+      name: 'Tactician Blue',
+      css: 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 55%, #38bdf8 100%)'
+    },
+    emeraldNight: {
+      name: 'Emerald Night',
+      css: 'linear-gradient(135deg, #0f172a 0%, #065f46 60%, #10b981 100%)'
+    },
+    obsidianGold: {
+      name: 'Obsidian & Amber',
+      css: 'linear-gradient(135deg, #18181b 0%, #451a03 60%, #d97706 100%)'
+    }
+  };
+
+  const AVATAR_PRESETS = {
+    grid: { name: '2x2 Grid', icon: '⊞' },
+    knight: { name: 'Knight', icon: '♞' },
+    crown: { name: 'Crown', icon: '♚' },
+    diamond: { name: 'Bishop', icon: '♝' },
+    rook: { name: 'Rook', icon: '♜' }
+  };
+
+  const PROFILE_PRESETS = {
+    minimalSlate: {
+      name: 'Minimalist Slate',
+      accentColor: '#4f9cf9',
+      bannerPreset: 'slateGrid',
+      avatarPreset: 'grid',
+      showcaseTitle: 'Tactical Focus',
+      showcaseText: 'Keeping it simple on 36 squares.'
+    },
+    tacticianBlue: {
+      name: 'Tactician Blue',
+      accentColor: '#38bdf8',
+      bannerPreset: 'tacticianBlue',
+      avatarPreset: 'knight',
+      showcaseTitle: 'Draft & Deploy Specialist',
+      showcaseText: 'Control the center before dropping the Queen.'
+    },
+    emeraldMaster: {
+      name: 'Emerald Master',
+      accentColor: '#10b981',
+      bannerPreset: 'emeraldNight',
+      avatarPreset: 'crown',
+      showcaseTitle: 'Evolution Grinder',
+      showcaseText: 'Every pawn capture is a step closer to a Queen.'
+    },
+    classicMono: {
+      name: 'Obsidian Classic',
+      accentColor: '#f59e0b',
+      bannerPreset: 'obsidianGold',
+      avatarPreset: 'rook',
+      showcaseTitle: 'Los Alamos Purist',
+      showcaseText: 'No Bishops, pure calculation.'
+    }
+  };
+
   function randomDigits(n) {
     return String(Math.floor(Math.pow(10, n - 1) + Math.random() * (9 * Math.pow(10, n - 1))));
+  }
+
+  function defaultAccount() {
+    const idNum = randomDigits(4);
+    return {
+      isGuest: true,
+      email: '',
+      username: `Guest_${idNum}`,
+      playerId: `#SC-${idNum}`,
+      bio: 'Playing 6x6 chess.',
+      accentColor: '#4f9cf9',
+      avatarMode: 'preset', // 'preset' | 'url'
+      avatarPreset: 'grid',
+      avatarUrl: '',
+      bannerMode: 'preset', // 'preset' | 'url'
+      bannerPreset: 'slateGrid',
+      bannerUrl: '',
+      showcaseTitle: 'Featured Showcase',
+      showcaseText: 'Sign up with an email to unlock full Steam-style profile customization.',
+      showcaseImageUrl: '',
+      showcaseRotate: 0,   // 0 | 90 | 180 | 270
+      showcaseFlip: false,
+      showcaseFit: 'cover' // 'cover' | 'contain'
+    };
   }
 
   function loadAccount() {
@@ -16,20 +103,12 @@ window.ChessSocial = (() => {
       const raw = localStorage.getItem(ACCOUNT_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.playerId) return parsed;
+        if (parsed && parsed.playerId) return { ...defaultAccount(), ...parsed };
       }
     } catch (_) {
       // ignore
     }
-    const idNum = randomDigits(4);
-    const guest = {
-      isGuest: true,
-      email: '',
-      username: `Guest_${idNum}`,
-      playerId: `#SC-${idNum}`,
-      bio: 'Playing 6x6 chess.',
-      avatarColor: '#4f9cf9'
-    };
+    const guest = defaultAccount();
     saveAccount(guest);
     return guest;
   }
@@ -55,23 +134,49 @@ window.ChessSocial = (() => {
     acc.isGuest = false;
     acc.email = cleanEmail;
     acc.username = cleanName.slice(0, 18);
+    if (acc.showcaseText.startsWith('Sign up with an email')) {
+      acc.showcaseText = 'Ready for 6x6 ranked matches.';
+    }
     saveAccount(acc);
     return { ok: true, account: acc };
   }
 
-  function updateProfile({ username, bio, avatarColor }) {
+  function updateProfile(patch) {
     const acc = loadAccount();
-    if (!acc.isGuest && typeof username === 'string' && username.trim().length >= 3) {
-      acc.username = username.trim().slice(0, 18);
+    if (acc.isGuest) return acc;
+    if (typeof patch.username === 'string' && patch.username.trim().length >= 3) {
+      acc.username = patch.username.trim().slice(0, 18);
     }
-    if (typeof bio === 'string') {
-      acc.bio = bio.trim().slice(0, 80);
-    }
-    if (typeof avatarColor === 'string' && avatarColor) {
-      acc.avatarColor = avatarColor;
-    }
+    if (typeof patch.bio === 'string') acc.bio = patch.bio.trim().slice(0, 100);
+    if (typeof patch.accentColor === 'string') acc.accentColor = patch.accentColor;
+    if (patch.avatarMode) acc.avatarMode = patch.avatarMode;
+    if (patch.avatarPreset) acc.avatarPreset = patch.avatarPreset;
+    if (typeof patch.avatarUrl === 'string') acc.avatarUrl = patch.avatarUrl.trim();
+    if (patch.bannerMode) acc.bannerMode = patch.bannerMode;
+    if (patch.bannerPreset) acc.bannerPreset = patch.bannerPreset;
+    if (typeof patch.bannerUrl === 'string') acc.bannerUrl = patch.bannerUrl.trim();
+    if (typeof patch.showcaseTitle === 'string') acc.showcaseTitle = patch.showcaseTitle.trim().slice(0, 40);
+    if (typeof patch.showcaseText === 'string') acc.showcaseText = patch.showcaseText.trim().slice(0, 220);
+    if (typeof patch.showcaseImageUrl === 'string') acc.showcaseImageUrl = patch.showcaseImageUrl.trim();
+    if (typeof patch.showcaseRotate === 'number') acc.showcaseRotate = patch.showcaseRotate;
+    if (typeof patch.showcaseFlip === 'boolean') acc.showcaseFlip = patch.showcaseFlip;
+    if (patch.showcaseFit) acc.showcaseFit = patch.showcaseFit;
     saveAccount(acc);
     return acc;
+  }
+
+  function applyPreset(presetId) {
+    const preset = PROFILE_PRESETS[presetId];
+    if (!preset) return loadAccount();
+    return updateProfile({
+      accentColor: preset.accentColor,
+      bannerMode: 'preset',
+      bannerPreset: preset.bannerPreset,
+      avatarMode: 'preset',
+      avatarPreset: preset.avatarPreset,
+      showcaseTitle: preset.showcaseTitle,
+      showcaseText: preset.showcaseText
+    });
   }
 
   function loadFriends() {
@@ -85,8 +190,26 @@ window.ChessSocial = (() => {
       // ignore
     }
     const seeded = [
-      { id: '#SC-1042', name: 'Alex_M', elo: 415, wins: 0, draws: 0, losses: 0 },
-      { id: '#SC-2819', name: 'Samira_K', elo: 385, wins: 0, draws: 0, losses: 0 }
+      {
+        id: '#SC-1042',
+        name: 'Alex_M',
+        elo: 415,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        preset: 'tacticianBlue',
+        bio: 'Always down for Draft & Deploy.'
+      },
+      {
+        id: '#SC-2819',
+        name: 'Samira_K',
+        elo: 385,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        preset: 'emeraldMaster',
+        bio: 'Evolution Chess main.'
+      }
     ];
     saveFriends(seeded);
     return seeded;
@@ -100,9 +223,9 @@ window.ChessSocial = (() => {
     }
   }
 
-  function addFriend(query) {
+  function addFriend(query, knownElo = null) {
     const clean = (query || '').trim();
-    if (!clean) return { ok: false, error: 'Enter a username or #SC-ID.' };
+    if (!clean) return { ok: false, error: 'Enter a username or #SC-1234.' };
     const list = loadFriends();
     const isId = clean.toUpperCase().startsWith('#SC-');
     const id = isId ? clean.toUpperCase() : `#SC-${randomDigits(4)}`;
@@ -112,13 +235,16 @@ window.ChessSocial = (() => {
       return { ok: false, error: 'Already in your friends list.' };
     }
 
+    const presetKeys = Object.keys(PROFILE_PRESETS);
     const newFriend = {
       id,
       name,
-      elo: Math.round(350 + Math.random() * 150),
+      elo: knownElo || Math.round(350 + Math.random() * 150),
       wins: 0,
       draws: 0,
-      losses: 0
+      losses: 0,
+      preset: presetKeys[Math.floor(Math.random() * presetKeys.length)],
+      bio: '6x6 Chess Challenger.'
     };
     list.push(newFriend);
     saveFriends(list);
@@ -131,7 +257,6 @@ window.ChessSocial = (() => {
     return list;
   }
 
-  // Friend matches update rivalry W/D/L only (no Elo change)
   function recordRivalry(friendId, score) {
     const list = loadFriends();
     const f = list.find(item => item.id === friendId);
@@ -143,21 +268,86 @@ window.ChessSocial = (() => {
     return list;
   }
 
+  function loadMatchHistory() {
+    try {
+      const raw = localStorage.getItem(HISTORY_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {
+      // ignore
+    }
+    return [];
+  }
+
+  function recordMatchHistory(entry) {
+    const list = loadMatchHistory();
+    list.unshift({
+      ...entry,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    });
+    if (list.length > 25) list.length = 25;
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+    } catch (_) {
+      // ignore
+    }
+    return list;
+  }
+
+  function getPublicProfile(person) {
+    const preset = PROFILE_PRESETS[person.preset || 'tacticianBlue'] || PROFILE_PRESETS.tacticianBlue;
+    return {
+      isGuest: false,
+      username: person.name,
+      playerId: person.id,
+      bio: person.bio || '6x6 Chess Player',
+      elo: person.elo || 400,
+      accentColor: preset.accentColor,
+      avatarMode: 'preset',
+      avatarPreset: preset.avatarPreset,
+      avatarUrl: '',
+      bannerMode: 'preset',
+      bannerPreset: preset.bannerPreset,
+      bannerUrl: '',
+      showcaseTitle: preset.showcaseTitle,
+      showcaseText: preset.showcaseText,
+      showcaseImageUrl: '',
+      showcaseRotate: 0,
+      showcaseFlip: false,
+      showcaseFit: 'cover'
+    };
+  }
+
   function pickOnlineFallbackOpponent(userElo) {
-    const offset = Math.round(Math.random() * 80 - 40); // -40 to +40
+    const offset = Math.round(Math.random() * 80 - 40);
     const elo = Math.max(100, userElo + offset);
     const name = FALLBACK_NAMES[Math.floor(Math.random() * FALLBACK_NAMES.length)];
-    return { name, elo, id: `#SC-${randomDigits(4)}` };
+    const presetKeys = Object.keys(PROFILE_PRESETS);
+    return {
+      name,
+      elo,
+      id: `#SC-${randomDigits(4)}`,
+      preset: presetKeys[Math.floor(Math.random() * presetKeys.length)]
+    };
   }
 
   return {
+    BANNER_PRESETS,
+    AVATAR_PRESETS,
+    PROFILE_PRESETS,
     loadAccount,
     upgradeWithEmail,
     updateProfile,
+    applyPreset,
     loadFriends,
     addFriend,
     removeFriend,
     recordRivalry,
+    loadMatchHistory,
+    recordMatchHistory,
+    getPublicProfile,
     pickOnlineFallbackOpponent
   };
 })();

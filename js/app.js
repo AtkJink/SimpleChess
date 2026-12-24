@@ -59,26 +59,13 @@
   const bgCanvasEl = document.getElementById('bg-canvas');
   const brandHomeEl = document.getElementById('brand-home');
   const brandLogoEl = document.getElementById('brand-logo');
-  const btnHighlightLab = document.getElementById('btn-highlight-lab');
-  const btnCloseHLab = document.getElementById('btn-close-hlab');
-  const highlightLabBarEl = document.getElementById('highlight-lab-bar');
-  const hlColorEl = document.getElementById('hl-color');
-  const hlSatEl = document.getElementById('hl-sat');
-  const hlAlphaEl = document.getElementById('hl-alpha');
-  const hlSatValEl = document.getElementById('hl-sat-val');
-  const hlAlphaValEl = document.getElementById('hl-alpha-val');
-  const hlRgbReadoutEl = document.getElementById('hl-rgb-readout');
 
-  const btnFriends = document.getElementById('btn-friends');
   const btnProfile = document.getElementById('btn-profile');
   const headerAvatarDotEl = document.getElementById('header-avatar-dot');
   const headerUsernameEl = document.getElementById('header-username');
-  const profileModalEl = document.getElementById('profile-modal');
-  const profileModalBodyEl = document.getElementById('profile-modal-body');
+  const profileHubEl = document.getElementById('profile-hub');
+  const profileHubBodyEl = document.getElementById('profile-hub-body');
   const btnCloseProfile = document.getElementById('btn-close-profile');
-  const friendsModalEl = document.getElementById('friends-modal');
-  const friendsModalBodyEl = document.getElementById('friends-modal-body');
-  const btnCloseFriends = document.getElementById('btn-close-friends');
 
   const gameControlsEl = document.getElementById('game-controls');
   const btnRestart = document.getElementById('btn-restart');
@@ -143,237 +130,406 @@
   const customEloInputEl = document.getElementById('custom-elo-input');
   const localSettingsNoteEl = document.getElementById('local-settings-note');
 
-  // ==================== INIT & HIGHLIGHT LAB ====================
+  // ==================== INIT & UNIFIED PROFILE HUB ====================
   Visuals.initBackground(bgCanvasEl);
   brandLogoEl.innerHTML = Visuals.LOGO_SVG;
+
+  let profileTab = 'showcase'; // 'showcase' | 'friends' | 'history' | 'customize'
+  let profileLayout = 'side';    // 'side' | 'window'
+  let viewingPerson = null;      // null = own profile, else friend/opponent object
 
   function updateHeaderAccount() {
     const acc = Social.loadAccount();
     headerUsernameEl.textContent = acc.username;
-    headerAvatarDotEl.style.background = acc.avatarColor || '#4f9cf9';
+    headerAvatarDotEl.style.background = acc.accentColor || '#4f9cf9';
   }
   updateHeaderAccount();
 
-  function hexToHsl(hex) {
-    let r = parseInt(hex.slice(1, 3), 16) / 255;
-    let g = parseInt(hex.slice(3, 5), 16) / 255;
-    let b = parseInt(hex.slice(5, 7), 16) / 255;
-    const max = Math.max(r, g, b), min = Math.min(r, g, b);
-    let h = 0, s = 0, l = (max + min) / 2;
-    if (max !== min) {
-      const d = max - min;
-      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
-      else if (max === g) h = (b - r) / d + 2;
-      else h = (r - g) / d + 4;
-      h /= 6;
+  function getBannerStyle(p) {
+    if (p.bannerMode === 'url' && p.bannerUrl) {
+      return `background-image: url('${p.bannerUrl.replace(/'/g, '%27')}');`;
     }
-    return [h * 360, s * 100, l * 100];
+    const preset = Social.BANNER_PRESETS[p.bannerPreset] || Social.BANNER_PRESETS.slateGrid;
+    return `background: ${preset.css};`;
   }
 
-  function hslToRgb(h, s, l) {
-    h /= 360; s /= 100; l /= 100;
-    let r, g, b;
-    if (s === 0) { r = g = b = l; }
-    else {
-      const hue2rgb = (p, q, t) => {
-        if (t < 0) t += 1;
-        if (t > 1) t -= 1;
-        if (t < 1 / 6) return p + (q - p) * 6 * t;
-        if (t < 1 / 2) return q;
-        if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-        return p;
-      };
-      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-      const p = 2 * l - q;
-      r = hue2rgb(p, q, h + 1 / 3);
-      g = hue2rgb(p, q, h);
-      b = hue2rgb(p, q, h - 1 / 3);
+  function getAvatarHtml(p) {
+    if (p.avatarMode === 'url' && p.avatarUrl) {
+      return `<img src="${p.avatarUrl}" alt="${p.username}" />`;
     }
-    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+    const preset = Social.AVATAR_PRESETS[p.avatarPreset] || Social.AVATAR_PRESETS.grid;
+    return `<span style="color:${p.accentColor || '#4f9cf9'};">${preset.icon}</span>`;
   }
 
-  function applyHighlightColor() {
-    const [h, , l] = hexToHsl(hlColorEl.value);
-    const sat = Number(hlSatEl.value);
-    const alpha = (Number(hlAlphaEl.value) / 100).toFixed(2);
-    const [r, g, b] = hslToRgb(h, sat, l);
-    const rgba = `rgba(${r}, ${g}, ${b}, ${alpha})`;
-    hlSatValEl.textContent = `${sat}%`;
-    hlAlphaValEl.textContent = `${hlAlphaEl.value}%`;
-    hlRgbReadoutEl.textContent = rgba;
-    document.documentElement.style.setProperty('--user-highlight', rgba);
-  }
+  function renderProfileHub() {
+    const ownAcc = Social.loadAccount();
+    const isOwn = !viewingPerson;
+    const p = isOwn ? ownAcc : Social.getPublicProfile(viewingPerson);
 
-  btnHighlightLab.addEventListener('click', () => {
-    highlightLabBarEl.hidden = !highlightLabBarEl.hidden;
-  });
-  btnCloseHLab.addEventListener('click', () => {
-    highlightLabBarEl.hidden = true;
-  });
-  hlColorEl.addEventListener('input', applyHighlightColor);
-  hlSatEl.addEventListener('input', applyHighlightColor);
-  hlAlphaEl.addEventListener('input', applyHighlightColor);
-  applyHighlightColor();
+    const pocketElo = isOwn ? Elo.loadProfile('pocket').elo : p.elo;
+    const draftElo = isOwn ? Elo.loadProfile('draft').elo : Math.max(100, p.elo - 15);
+    const evoElo = isOwn ? Elo.loadProfile('evolution').elo : Math.max(100, p.elo + 10);
 
-  // ==================== PROFILE & FRIENDS MODALS ====================
-  function renderProfileModal() {
-    const acc = Social.loadAccount();
-    const elo = Elo.loadProfile(currentVariantId);
-    const colors = ['#4f9cf9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#ef4444'];
+    const imgTransform = `rotate(${p.showcaseRotate || 0}deg) scaleX(${p.showcaseFlip ? -1 : 1})`;
+    const tabsHtml = isOwn
+      ? `
+      <div class="profile-tabs">
+        <button class="seg-btn ${profileTab === 'showcase' ? 'active' : ''}" data-ptab="showcase">Showcase</button>
+        <button class="seg-btn ${profileTab === 'friends' ? 'active' : ''}" data-ptab="friends">Friends</button>
+        <button class="seg-btn ${profileTab === 'history' ? 'active' : ''}" data-ptab="history">History</button>
+        <button class="seg-btn ${profileTab === 'customize' ? 'active' : ''}" data-ptab="customize">Customize</button>
+      </div>`
+      : `
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <button id="btn-back-own-profile" class="btn btn-secondary btn-sm">← Back to My Profile</button>
+        <span class="tag">Viewing Player</span>
+      </div>`;
 
-    profileModalBodyEl.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; background:var(--surface-2); padding:10px 12px; border-radius:10px;">
-        <div>
-          <strong>${acc.username}</strong>
-          <div class="elo-sub">${acc.playerId} - ${acc.isGuest ? 'Guest Account' : acc.email}</div>
+    let bodyHtml = '';
+
+    if (!isOwn || profileTab === 'showcase') {
+      bodyHtml = `
+        <div class="profile-banner-box" style="${getBannerStyle(p)}"></div>
+        <div class="profile-identity-row">
+          <div class="profile-avatar" style="border-color:${p.accentColor || '#4f9cf9'};">${getAvatarHtml(p)}</div>
+          <div style="padding-bottom:4px;">
+            <strong style="font-size:1.15rem;">${p.username}</strong>
+            <div class="elo-sub">${p.playerId}${isOwn && ownAcc.isGuest ? ' - Guest Account' : ''}</div>
+          </div>
         </div>
-        <span class="tag">${elo.elo} Elo</span>
-      </div>
-      ${
-        acc.isGuest
-          ? `
-        <div class="field-stack">
-          <span>Sign Up with Email (keep your Elo &amp; stats, unlock custom name)</span>
-          <input id="prof-email" type="email" placeholder="you@example.com" />
-          <input id="prof-new-name" type="text" placeholder="Choose username (3+ chars)" maxlength="18" />
-          <button id="btn-upgrade-email" class="btn btn-primary btn-sm">Create Account</button>
-        </div>`
-          : `
-        <div class="field-stack">
-          <span>Username</span>
-          <input id="prof-edit-name" type="text" value="${acc.username}" maxlength="18" />
-        </div>`
-      }
-      <div class="field-stack">
-        <span>Bio</span>
-        <input id="prof-bio" type="text" value="${acc.bio}" maxlength="80" />
-      </div>
-      <div class="field-stack">
-        <span>Badge Color</span>
+        <p style="font-size:0.86rem; color:#cbd5e1; padding:0 4px;">${p.bio || ''}</p>
+        <div class="profile-elo-strip">
+          <div class="elo-mini-card"><span>Pocket Chess</span><strong>${pocketElo}</strong></div>
+          <div class="elo-mini-card"><span>Draft &amp; Deploy</span><strong>${draftElo}</strong></div>
+          <div class="elo-mini-card"><span>Evolution</span><strong>${evoElo}</strong></div>
+        </div>
+        <div class="showcase-box" style="border-color:${p.accentColor || 'var(--border)'};">
+          <strong style="font-size:0.95rem; color:${p.accentColor || '#fff'};">${p.showcaseTitle || 'Featured Showcase'}</strong>
+          <p style="font-size:0.84rem; color:#cbd5e1;">${p.showcaseText || ''}</p>
+          ${
+            p.showcaseImageUrl
+              ? `<div class="showcase-img-frame"><img src="${p.showcaseImageUrl}" style="transform:${imgTransform}; object-fit:${p.showcaseFit || 'cover'};" alt="Showcase" /></div>`
+              : ''
+          }
+        </div>
+      `;
+    } else if (profileTab === 'friends') {
+      const friends = Social.loadFriends();
+      bodyHtml = `
         <div style="display:flex; gap:8px;">
-          ${colors
-            .map(
-              c =>
-                `<button class="seg-btn ${acc.avatarColor === c ? 'active' : ''}" data-badge-color="${c}" style="height:28px; background:${c}; border-width:2px;"></button>`
-            )
-            .join('')}
+          <input id="friend-add-input" type="text" placeholder="Username or #SC-1234" style="flex:1; background:var(--surface-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px;" />
+          <button id="btn-add-friend" class="btn btn-primary btn-sm">Add</button>
         </div>
-      </div>
-      <button id="btn-save-profile" class="btn btn-secondary">Save Profile</button>
-    `;
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${
+            friends.length === 0
+              ? '<span class="elo-sub">No friends added yet.</span>'
+              : friends
+                  .map(
+                    f => `
+            <div class="friend-row">
+              <div class="friend-meta">
+                <strong>${f.name} <span class="elo-sub">${f.id}</span></strong>
+                <span>Rivalry: ${f.wins}W - ${f.draws}D - ${f.losses}L (Unranked)</span>
+              </div>
+              <div class="friend-actions">
+                <button class="btn btn-secondary btn-sm" data-view-friend="${f.id}">Profile</button>
+                <button class="btn btn-primary btn-sm" data-challenge-id="${f.id}">Challenge</button>
+                <button class="btn btn-secondary btn-sm" data-remove-id="${f.id}">×</button>
+              </div>
+            </div>`
+                  )
+                  .join('')
+          }
+        </div>
+      `;
+    } else if (profileTab === 'history') {
+      const hist = Social.loadMatchHistory();
+      bodyHtml = `
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${
+            hist.length === 0
+              ? '<span class="elo-sub">No Online or Friend matches played yet. Play an Online match to log recent opponents!</span>'
+              : hist
+                  .map(
+                    (h, idx) => `
+            <div class="friend-row">
+              <div class="friend-meta">
+                <strong>${h.opponentName} <span class="elo-sub">(${h.opponentElo} Elo)</span></strong>
+                <span>${h.variantName} - ${h.result} ${h.eloDeltaText || ''} - ${h.time}</span>
+              </div>
+              <div class="friend-actions">
+                <button class="btn btn-secondary btn-sm" data-view-hist="${idx}">Profile</button>
+                <button class="btn btn-primary btn-sm" data-add-hist="${idx}">+ Friend</button>
+              </div>
+            </div>`
+                  )
+                  .join('')
+          }
+        </div>
+      `;
+    } else if (profileTab === 'customize') {
+      if (ownAcc.isGuest) {
+        bodyHtml = `
+          <div class="showcase-box">
+            <strong>Create Account to Unlock Customization</strong>
+            <p class="elo-sub">Guests keep their Elo and stats locally, but custom usernames, banners, avatars, and showcase images require an email sign-up.</p>
+            <div class="field-stack">
+              <span>Email</span>
+              <input id="prof-email" type="email" placeholder="you@example.com" />
+            </div>
+            <div class="field-stack">
+              <span>Username (3+ characters)</span>
+              <input id="prof-new-name" type="text" placeholder="Choose username" maxlength="18" />
+            </div>
+            <button id="btn-upgrade-email" class="btn btn-primary">Create Account (Free)</button>
+          </div>
+        `;
+      } else {
+        bodyHtml = `
+          <div class="showcase-box">
+            <span class="menu-section-label" style="margin:0;">Site-Themed Presets</span>
+            <div class="seg-row" style="flex-wrap:wrap;">
+              ${Object.entries(Social.PROFILE_PRESETS)
+                .map(([id, pr]) => `<button class="seg-btn" data-apply-preset="${id}">${pr.name}</button>`)
+                .join('')}
+            </div>
+          </div>
 
-    if (acc.isGuest) {
-      document.getElementById('btn-upgrade-email').addEventListener('click', () => {
-        const res = Social.upgradeWithEmail(
-          document.getElementById('prof-email').value,
-          document.getElementById('prof-new-name').value
-        );
-        if (!res.ok) {
-          showToast(res.error);
-          return;
-        }
-        updateHeaderAccount();
-        renderProfileModal();
-        showToast('Account upgraded! Progress saved.');
-      });
+          <div class="field-stack">
+            <span>Username &amp; Bio</span>
+            <input id="cust-name" type="text" value="${ownAcc.username}" maxlength="18" />
+            <input id="cust-bio" type="text" value="${ownAcc.bio}" maxlength="100" placeholder="Short bio" />
+          </div>
+
+          <div class="field-stack">
+            <span>Profile Picture (Preset, URL, or Upload)</span>
+            <div style="display:flex; gap:6px;">
+              ${Object.entries(Social.AVATAR_PRESETS)
+                .map(
+                  ([id, av]) =>
+                    `<button class="seg-btn ${ownAcc.avatarMode === 'preset' && ownAcc.avatarPreset === id ? 'active' : ''}" data-av-preset="${id}">${av.icon}</button>`
+                )
+                .join('')}
+            </div>
+            <input id="cust-av-url" type="url" value="${ownAcc.avatarUrl}" placeholder="Paste custom avatar image URL..." />
+            <input id="cust-av-file" type="file" accept="image/*" />
+          </div>
+
+          <div class="field-stack">
+            <span>Profile Banner (Preset, URL, or Upload)</span>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              ${Object.entries(Social.BANNER_PRESETS)
+                .map(
+                  ([id, bn]) =>
+                    `<button class="seg-btn ${ownAcc.bannerMode === 'preset' && ownAcc.bannerPreset === id ? 'active' : ''}" data-bn-preset="${id}">${bn.name}</button>`
+                )
+                .join('')}
+            </div>
+            <input id="cust-bn-url" type="url" value="${ownAcc.bannerUrl}" placeholder="Paste custom banner image URL..." />
+            <input id="cust-bn-file" type="file" accept="image/*" />
+          </div>
+
+          <div class="showcase-box">
+            <span class="menu-section-label" style="margin:0;">Custom Showcase (Text &amp; Oriented Image)</span>
+            <div class="field-stack">
+              <input id="cust-sc-title" type="text" value="${ownAcc.showcaseTitle}" maxlength="40" placeholder="Showcase Title" />
+              <textarea id="cust-sc-text" rows="2" maxlength="220" placeholder="Custom showcase text...">${ownAcc.showcaseText}</textarea>
+              <input id="cust-sc-url" type="url" value="${ownAcc.showcaseImageUrl}" placeholder="Paste showcase image URL..." />
+              <input id="cust-sc-file" type="file" accept="image/*" />
+            </div>
+            <div class="seg-row">
+              <button class="seg-btn" id="btn-sc-rotate">Rotate (${ownAcc.showcaseRotate}°)</button>
+              <button class="seg-btn ${ownAcc.showcaseFlip ? 'active' : ''}" id="btn-sc-flip">Flip H</button>
+              <button class="seg-btn" id="btn-sc-fit">Fit: ${ownAcc.showcaseFit}</button>
+            </div>
+          </div>
+
+          <button id="btn-save-cust" class="btn btn-primary">Save Showcase</button>
+        `;
+      }
     }
 
-    profileModalBodyEl.querySelectorAll('[data-badge-color]').forEach(btn => {
+    profileHubBodyEl.innerHTML = tabsHtml + bodyHtml;
+
+    // Bind profile hub events
+    if (!isOwn) {
+      document.getElementById('btn-back-own-profile').addEventListener('click', () => {
+        viewingPerson = null;
+        renderProfileHub();
+      });
+      return;
+    }
+
+    profileHubBodyEl.querySelectorAll('[data-ptab]').forEach(btn => {
       btn.addEventListener('click', () => {
-        Social.updateProfile({ avatarColor: btn.dataset.badgeColor });
-        updateHeaderAccount();
-        renderProfileModal();
+        profileTab = btn.dataset.ptab;
+        renderProfileHub();
       });
     });
 
-    document.getElementById('btn-save-profile').addEventListener('click', () => {
-      const nameInput = document.getElementById('prof-edit-name');
-      Social.updateProfile({
-        username: nameInput ? nameInput.value : undefined,
-        bio: document.getElementById('prof-bio').value
+    if (profileTab === 'friends') {
+      document.getElementById('btn-add-friend').addEventListener('click', () => {
+        const res = Social.addFriend(document.getElementById('friend-add-input').value);
+        if (!res.ok) return showToast(res.error);
+        renderProfileHub();
+        showToast(`Added ${res.friend.name}!`);
       });
-      updateHeaderAccount();
-      profileModalEl.hidden = true;
-      showToast('Profile saved.');
-    });
-  }
+      profileHubBodyEl.querySelectorAll('[data-remove-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          Social.removeFriend(btn.dataset.removeId);
+          renderProfileHub();
+        });
+      });
+      profileHubBodyEl.querySelectorAll('[data-view-friend]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const f = Social.loadFriends().find(item => item.id === btn.dataset.viewFriend);
+          if (f) {
+            viewingPerson = f;
+            renderProfileHub();
+          }
+        });
+      });
+      profileHubBodyEl.querySelectorAll('[data-challenge-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const f = Social.loadFriends().find(item => item.id === btn.dataset.challengeId);
+          if (!f) return;
+          profileHubEl.hidden = true;
+          menuOpponent = 'friend';
+          activeFriend = f;
+          onlineOpponent = null;
+          playerColor = Math.random() < 0.5 ? 'w' : 'b';
+          beginMatchTransition();
+        });
+      });
+    } else if (profileTab === 'history') {
+      const hist = Social.loadMatchHistory();
+      profileHubBodyEl.querySelectorAll('[data-view-hist]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const h = hist[Number(btn.dataset.viewHist)];
+          if (h) {
+            viewingPerson = {
+              name: h.opponentName,
+              id: h.opponentId,
+              elo: h.opponentElo,
+              preset: h.opponentPreset
+            };
+            renderProfileHub();
+          }
+        });
+      });
+      profileHubBodyEl.querySelectorAll('[data-add-hist]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const h = hist[Number(btn.dataset.addHist)];
+          if (!h) return;
+          const res = Social.addFriend(h.opponentName, h.opponentElo);
+          if (!res.ok) return showToast(res.error);
+          showToast(`Added ${h.opponentName} as a friend!`);
+        });
+      });
+    } else if (profileTab === 'customize') {
+      if (ownAcc.isGuest) {
+        document.getElementById('btn-upgrade-email').addEventListener('click', () => {
+          const res = Social.upgradeWithEmail(
+            document.getElementById('prof-email').value,
+            document.getElementById('prof-new-name').value
+          );
+          if (!res.ok) return showToast(res.error);
+          updateHeaderAccount();
+          renderProfileHub();
+          showToast('Account created! Customization unlocked.');
+        });
+      } else {
+        profileHubBodyEl.querySelectorAll('[data-apply-preset]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            Social.applyPreset(btn.dataset.applyPreset);
+            updateHeaderAccount();
+            renderProfileHub();
+          });
+        });
+        profileHubBodyEl.querySelectorAll('[data-av-preset]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            Social.updateProfile({ avatarMode: 'preset', avatarPreset: btn.dataset.avPreset });
+            renderProfileHub();
+          });
+        });
+        profileHubBodyEl.querySelectorAll('[data-bn-preset]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            Social.updateProfile({ bannerMode: 'preset', bannerPreset: btn.dataset.bnPreset });
+            renderProfileHub();
+          });
+        });
 
-  function renderFriendsModal() {
-    const friends = Social.loadFriends();
-    friendsModalBodyEl.innerHTML = `
-      <div style="display:flex; gap:8px;">
-        <input id="friend-add-input" type="text" placeholder="Username or #SC-1234" style="flex:1; background:var(--surface-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px;" />
-        <button id="btn-add-friend" class="btn btn-primary btn-sm">Add</button>
-      </div>
-      <div style="display:flex; flex-direction:column; gap:8px; max-height:280px; overflow-y:auto;">
-        ${
-          friends.length === 0
-            ? '<span class="elo-sub">No friends added yet.</span>'
-            : friends
-                .map(
-                  f => `
-          <div class="friend-row">
-            <div class="friend-meta">
-              <strong>${f.name} <span class="elo-sub">${f.id}</span></strong>
-              <span>Rivalry: ${f.wins}W - ${f.draws}D - ${f.losses}L (Unranked)</span>
-            </div>
-            <div class="friend-actions">
-              <button class="btn btn-primary btn-sm" data-challenge-id="${f.id}">Challenge</button>
-              <button class="btn btn-secondary btn-sm" data-remove-id="${f.id}">×</button>
-            </div>
-          </div>`
-                )
-                .join('')
-        }
-      </div>
-    `;
+        const wireFileUpload = (inputId, fieldUrl, fieldMode) => {
+          const el = document.getElementById(inputId);
+          el.addEventListener('change', () => {
+            const file = el.files && el.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              const patch = { [fieldUrl]: String(reader.result) };
+              if (fieldMode) patch[fieldMode] = 'url';
+              Social.updateProfile(patch);
+              renderProfileHub();
+            };
+            reader.readAsDataURL(file);
+          });
+        };
+        wireFileUpload('cust-av-file', 'avatarUrl', 'avatarMode');
+        wireFileUpload('cust-bn-file', 'bannerUrl', 'bannerMode');
+        wireFileUpload('cust-sc-file', 'showcaseImageUrl', null);
 
-    document.getElementById('btn-add-friend').addEventListener('click', () => {
-      const res = Social.addFriend(document.getElementById('friend-add-input').value);
-      if (!res.ok) {
-        showToast(res.error);
-        return;
+        document.getElementById('btn-sc-rotate').addEventListener('click', () => {
+          Social.updateProfile({ showcaseRotate: ((ownAcc.showcaseRotate || 0) + 90) % 360 });
+          renderProfileHub();
+        });
+        document.getElementById('btn-sc-flip').addEventListener('click', () => {
+          Social.updateProfile({ showcaseFlip: !ownAcc.showcaseFlip });
+          renderProfileHub();
+        });
+        document.getElementById('btn-sc-fit').addEventListener('click', () => {
+          Social.updateProfile({ showcaseFit: ownAcc.showcaseFit === 'cover' ? 'contain' : 'cover' });
+          renderProfileHub();
+        });
+        document.getElementById('btn-save-cust').addEventListener('click', () => {
+          const avUrl = document.getElementById('cust-av-url').value.trim();
+          const bnUrl = document.getElementById('cust-bn-url').value.trim();
+          Social.updateProfile({
+            username: document.getElementById('cust-name').value,
+            bio: document.getElementById('cust-bio').value,
+            avatarUrl: avUrl,
+            avatarMode: avUrl ? 'url' : ownAcc.avatarMode,
+            bannerUrl: bnUrl,
+            bannerMode: bnUrl ? 'url' : ownAcc.bannerMode,
+            showcaseTitle: document.getElementById('cust-sc-title').value,
+            showcaseText: document.getElementById('cust-sc-text').value,
+            showcaseImageUrl: document.getElementById('cust-sc-url').value
+          });
+          updateHeaderAccount();
+          profileTab = 'showcase';
+          renderProfileHub();
+          showToast('Showcase saved!');
+        });
       }
-      renderFriendsModal();
-      showToast(`Added ${res.friend.name}!`);
-    });
-
-    friendsModalBodyEl.querySelectorAll('[data-remove-id]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        Social.removeFriend(btn.dataset.removeId);
-        renderFriendsModal();
-      });
-    });
-
-    friendsModalBodyEl.querySelectorAll('[data-challenge-id]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const f = Social.loadFriends().find(item => item.id === btn.dataset.challengeId);
-        if (!f) return;
-        friendsModalEl.hidden = true;
-        menuOpponent = 'friend';
-        activeFriend = f;
-        onlineOpponent = null;
-        playerColor = Math.random() < 0.5 ? 'w' : 'b';
-        beginMatchTransition();
-      });
-    });
+    }
   }
+
+  profileHubEl.querySelectorAll('[data-prof-layout]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      profileLayout = btn.dataset.profLayout;
+      profileHubEl.classList.toggle('side-mode', profileLayout === 'side');
+      profileHubEl.classList.toggle('window-mode', profileLayout === 'window');
+      profileHubEl.querySelectorAll('[data-prof-layout]').forEach(b => b.classList.toggle('active', b === btn));
+    });
+  });
 
   btnProfile.addEventListener('click', () => {
-    renderProfileModal();
-    profileModalEl.hidden = false;
+    viewingPerson = null;
+    renderProfileHub();
+    profileHubEl.hidden = false;
   });
   btnCloseProfile.addEventListener('click', () => {
-    profileModalEl.hidden = true;
-  });
-
-  btnFriends.addEventListener('click', () => {
-    renderFriendsModal();
-    friendsModalEl.hidden = false;
-  });
-  btnCloseFriends.addEventListener('click', () => {
-    friendsModalEl.hidden = true;
+    profileHubEl.hidden = true;
   });
 
   function showToast(msg) {
@@ -1634,14 +1790,30 @@
       }
 
       if (menuOpponent === 'online' && onlineOpponent) {
-        // Ranked Online match updates per-gamemode Elo
         const { profile, delta } = Elo.recordMatch(currentVariantId, onlineOpponent.elo, score);
         const sign = delta >= 0 ? '+' : '';
         extraText = ` (${sign}${delta} Elo -> ${profile.elo})`;
+        Social.recordMatchHistory({
+          opponentName: onlineOpponent.name,
+          opponentId: onlineOpponent.id,
+          opponentElo: onlineOpponent.elo,
+          opponentPreset: onlineOpponent.preset,
+          variantName: window.VARIANTS[currentVariantId].name,
+          result: score === 1 ? 'Win' : score === 0.5 ? 'Draw' : 'Loss',
+          eloDeltaText: `(${sign}${delta})`
+        });
       } else if (menuOpponent === 'friend' && activeFriend) {
-        // Friend match updates Rivalry W/D/L only (no Elo change)
         Social.recordRivalry(activeFriend.id, score);
         extraText = ' (Rivalry updated)';
+        Social.recordMatchHistory({
+          opponentName: activeFriend.name,
+          opponentId: activeFriend.id,
+          opponentElo: activeFriend.elo,
+          opponentPreset: activeFriend.preset,
+          variantName: window.VARIANTS[currentVariantId].name,
+          result: score === 1 ? 'Win' : score === 0.5 ? 'Draw' : 'Loss',
+          eloDeltaText: '(Friend)'
+        });
       }
     }
 
