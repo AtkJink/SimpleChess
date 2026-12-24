@@ -133,11 +133,16 @@
             </div>
             <div id="ai-settings-body" class="settings-body">
               <div class="setting-row">
-                <span class="setting-label">AI Difficulty</span>
+                <span class="setting-label">AI Strength (Relative to Your Elo)</span>
                 <div class="seg-row">
-                  <button class="seg-btn active" data-game-diff="easy">Easy</button>
-                  <button class="seg-btn" data-game-diff="medium">Medium</button>
-                  <button class="seg-btn" data-game-diff="hard">Hard</button>
+                  <button class="seg-btn" data-elo-mode="below">Below</button>
+                  <button class="seg-btn active" data-elo-mode="equal">Equal</button>
+                  <button class="seg-btn" data-elo-mode="above">Above</button>
+                  <button class="seg-btn" data-elo-mode="custom">Custom</button>
+                </div>
+                <div id="custom-elo-row" class="custom-elo-row" hidden>
+                  <span>Target Elo:</span>
+                  <input id="custom-elo-input" type="number" min="100" max="2400" step="25" value="400" />
                 </div>
               </div>
               <div class="setting-row">
@@ -167,6 +172,7 @@
   <script src="js/pieces.js"></script>
   <script src="js/sound.js"></script>
   <script src="js/visuals.js"></script>
+  <script src="js/elo.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/app.js"></script>

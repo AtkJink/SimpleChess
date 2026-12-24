@@ -3,6 +3,7 @@
   const { renderPiece } = window.ChessPieces;
   const Sound = window.ChessSound;
   const Visuals = window.ChessVisuals;
+  const Elo = window.ChessElo;
 
   const MAT_VALUES = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
   const CAP_ORDER = ['P', 'N', 'B', 'R', 'Q'];
@@ -11,7 +12,10 @@
 
   let currentVariantId = 'pocket';
   let menuOpponent = 'ai'; // 'ai' | 'local2p' | 'online'
-  let aiDifficulty = 'medium'; // 'easy' | 'medium' | 'hard'
+  let eloMode = 'equal'; // 'below' | 'equal' | 'above' | 'custom'
+  let customEloValue = 400;
+  let matchAiElo = 400;
+  let eloRecordedForMatch = false;
   let playerColor = 'w';
   let flipped = false;
 
@@ -102,6 +106,8 @@
 
   const matchTypeTagEl = document.getElementById('match-type-tag');
   const aiSettingsBodyEl = document.getElementById('ai-settings-body');
+  const customEloRowEl = document.getElementById('custom-elo-row');
+  const customEloInputEl = document.getElementById('custom-elo-input');
   const localSettingsNoteEl = document.getElementById('local-settings-note');
 
   // ==================== INIT ====================
@@ -307,15 +313,15 @@
           <div class="stats-grid">
             <div class="menu-card">
               <span class="menu-section-label">Your Elo</span>
-              <div class="elo-badge">1200</div>
-              <div class="elo-sub">Provisional</div>
+              <div class="elo-badge">${Elo.loadProfile().elo}</div>
+              <div class="elo-sub">${Elo.loadProfile().games < 10 ? 'Provisional' : 'Established'} (${Elo.loadProfile().wins}W-${Elo.loadProfile().draws}D-${Elo.loadProfile().losses}L)</div>
             </div>
             <div class="menu-card">
               <span class="menu-section-label">Leaderboard <span class="soon-pill">Preview</span></span>
               <div class="lb-list">
                 <div class="lb-row"><span>1. Grandmaster_AI</span><span>1840</span></div>
                 <div class="lb-row"><span>2. Tactician99</span><span>1615</span></div>
-                <div class="lb-row"><span>3. You</span><span>1200</span></div>
+                <div class="lb-row"><span>3. You</span><span>${Elo.loadProfile().elo}</span></div>
               </div>
             </div>
           </div>
@@ -437,12 +443,15 @@
       aiSettingsBodyEl.hidden = true;
       localSettingsNoteEl.hidden = false;
     } else {
-      matchTypeTagEl.textContent = 'vs AI';
+      const profile = Elo.loadProfile();
+      matchAiElo = Elo.getTargetElo(profile.elo, eloMode, customEloValue);
+      matchTypeTagEl.textContent = `AI ${matchAiElo} Elo`;
       aiSettingsBodyEl.hidden = false;
       localSettingsNoteEl.hidden = true;
+      customEloRowEl.hidden = eloMode !== 'custom';
 
-      aiSettingsBodyEl.querySelectorAll('[data-game-diff]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.gameDiff === aiDifficulty);
+      aiSettingsBodyEl.querySelectorAll('[data-elo-mode]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.eloMode === eloMode);
       });
       aiSettingsBodyEl.querySelectorAll('[data-game-side]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.gameSide === playerColor);
@@ -468,6 +477,7 @@
     viewIndex = 0;
     analysisMode = false;
     aiBusy = false;
+    eloRecordedForMatch = false;
     drawOfferedThisTurn = false;
     drawConfirmPending = false;
     btnOfferDraw.textContent = 'Offer Draw';
@@ -500,12 +510,20 @@
     showMenu();
   });
 
-  aiSettingsBodyEl.querySelectorAll('[data-game-diff]').forEach(btn => {
+  aiSettingsBodyEl.querySelectorAll('[data-elo-mode]').forEach(btn => {
     btn.addEventListener('click', () => {
       if (aiBusy) return;
-      aiDifficulty = btn.dataset.gameDiff;
+      eloMode = btn.dataset.eloMode;
       renderMatchSettings();
+      render();
     });
+  });
+
+  customEloInputEl.addEventListener('change', () => {
+    customEloValue = Math.max(100, Math.min(2400, Number(customEloInputEl.value) || 400));
+    customEloInputEl.value = customEloValue;
+    renderMatchSettings();
+    render();
   });
 
   aiSettingsBodyEl.querySelectorAll('[data-game-side]').forEach(btn => {
@@ -769,8 +787,8 @@
       labelEl.textContent = `${color === 'w' ? 'White' : 'Black'} (Local)`;
     } else {
       labelEl.textContent = color === playerColor
-        ? `You (${color === 'w' ? 'White' : 'Black'})`
-        : `AI (${color === 'w' ? 'White' : 'Black'})`;
+        ? `You (${Elo.loadProfile().elo})`
+        : `AI (${matchAiElo})`;
     }
 
     const isTurn = !readyPending && displayState.turn === color && displayState.status === 'playing' && isLive();
@@ -1052,7 +1070,7 @@
         aiBusy = false;
         return;
       }
-      const aiMove = window.ChessAI.chooseMove(stateBeforeAi, aiDifficulty);
+      const aiMove = window.ChessAI.chooseMove(stateBeforeAi, matchAiElo);
       if (aiMove) {
         const afterAi = makeMove(stateBeforeAi, aiMove);
         timeline.push(afterAi);
@@ -1106,6 +1124,19 @@
   }
 
   function handleGameEnd(finalState) {
+    let eloText = '';
+    if (!isLocal2P() && !eloRecordedForMatch) {
+      eloRecordedForMatch = true;
+      let score = 0.5;
+      if (finalState.status === 'checkmate' || finalState.status === 'resigned') {
+        score = finalState.winner === playerColor ? 1 : 0;
+      }
+      const { profile, delta } = Elo.recordMatch(matchAiElo, score);
+      const sign = delta >= 0 ? '+' : '';
+      eloText = ` (${sign}${delta} Elo -> ${profile.elo})`;
+      renderMatchSettings();
+    }
+
     analysisMode = true;
     bannerLocked = true;
     bannerActionsEl.hidden = true;
@@ -1114,27 +1145,29 @@
       resultTitleEl.textContent = 'Checkmate!';
       resultSubtitleEl.textContent =
         (finalState.winner === 'w' ? 'White wins!' : 'Black wins!') +
-        ' - Analysis unlocks when this banner closes.';
+        eloText +
+        ' - Analysis unlocks shortly.';
     } else if (finalState.status === 'resigned') {
       resultTitleEl.textContent = 'Resignation';
       resultSubtitleEl.textContent =
         (finalState.winner === 'w' ? 'White wins by resignation!' : 'Black wins by resignation!') +
+        eloText +
         ' - Analysis unlocks shortly.';
     } else if (finalState.drawReason === 'agreement') {
       resultTitleEl.textContent = 'Draw by Agreement';
-      resultSubtitleEl.textContent = 'Both players agreed to a draw - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = 'Both players agreed to a draw' + eloText + ' - Analysis unlocks shortly.';
     } else if (finalState.drawReason === 'repetition') {
       resultTitleEl.textContent = 'Draw by Repetition';
-      resultSubtitleEl.textContent = 'Same position occurred 3 times - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = 'Same position occurred 3 times' + eloText + ' - Analysis unlocks shortly.';
     } else if (finalState.drawReason === 'thirty_move') {
       resultTitleEl.textContent = 'Draw by 30-Move Rule';
-      resultSubtitleEl.textContent = '30 moves without a pawn move or capture - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = '30 moves without a pawn move or capture' + eloText + ' - Analysis unlocks shortly.';
     } else {
       resultTitleEl.textContent = 'Stalemate - Draw';
-      resultSubtitleEl.textContent = 'Analysis unlocks when this banner closes.';
+      resultSubtitleEl.textContent = 'Stalemate' + eloText + ' - Analysis unlocks shortly.';
     }
     clearTimeout(resultTimer);
-    resultTimer = setTimeout(dismissResultBanner, 3600);
+    resultTimer = setTimeout(dismissResultBanner, 3800);
   }
 
   boardResultBannerEl.addEventListener('click', dismissResultBanner);

@@ -268,14 +268,23 @@ window.ChessAI = (() => {
     return bestScore;
   }
 
-  function chooseMove(state, difficulty = 'medium') {
+  function getSearchProfile(targetElo) {
+    const elo = Math.max(100, Math.min(2400, Number(targetElo) || 400));
+    if (elo <= 300) return { maxDepth: 1, budgetMs: 30, noise: 160 };
+    if (elo <= 450) return { maxDepth: 2, budgetMs: 55, noise: 110 };
+    if (elo <= 700) return { maxDepth: 3, budgetMs: 100, noise: 60 };
+    if (elo <= 1000) return { maxDepth: 4, budgetMs: 175, noise: 22 };
+    if (elo <= 1350) return { maxDepth: 5, budgetMs: 300, noise: 6 };
+    return { maxDepth: 7, budgetMs: 520, noise: 0 };
+  }
+
+  function chooseMove(state, targetElo = 400) {
     const aiColor = state.turn;
     const moves = window.ChessEngine.getLegalMoves(state);
     if (moves.length === 0) return null;
     if (moves.length === 1) return moves[0];
 
-    const maxDepth = difficulty === 'hard' ? 6 : difficulty === 'medium' ? 4 : 2;
-    const budgetMs = difficulty === 'hard' ? 450 : difficulty === 'medium' ? 180 : 60;
+    const { maxDepth, budgetMs, noise } = getSearchProfile(targetElo);
 
     killerMoves = [];
     searchDeadline = Date.now() + budgetMs;
@@ -299,8 +308,8 @@ window.ChessAI = (() => {
           completed = false;
           break;
         }
-        if (difficulty === 'easy' && depth === maxDepth) {
-          score += (Math.random() - 0.5) * 75;
+        if (noise > 0 && depth === maxDepth) {
+          score += (Math.random() - 0.5) * noise * 2;
         }
         if (score > iterBestScore) {
           iterBestScore = score;
@@ -311,7 +320,6 @@ window.ChessAI = (() => {
       if (completed) {
         bestMove = iterBestMove;
         bestMoveKey = moveKey(bestMove);
-        // Stop early if forced mate found
         if (iterBestScore > 90000) break;
       } else {
         break;

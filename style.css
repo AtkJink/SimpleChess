@@ -1148,6 +1148,31 @@ body {
   display: none;
 }
 
+.custom-elo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.custom-elo-row[hidden] {
+  display: none;
+}
+
+.custom-elo-row input {
+  width: 110px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
 @media (max-width: 880px) {
   .menu-layout,
   .stats-grid,
