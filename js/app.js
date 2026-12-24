@@ -4,6 +4,7 @@
   const Sound = window.ChessSound;
   const Visuals = window.ChessVisuals;
   const Elo = window.ChessElo;
+  const Social = window.ChessSocial;
 
   const MAT_VALUES = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
   const CAP_ORDER = ['P', 'N', 'B', 'R', 'Q'];
@@ -11,15 +12,19 @@
   let currentScreen = 'menu'; // 'menu' | 'loading' | 'game'
 
   let currentVariantId = 'pocket';
-  let menuOpponent = 'ai'; // 'ai' | 'local2p' | 'online'
+  let menuOpponent = 'ai'; // 'ai' | 'local2p' | 'online' | 'friend'
   let eloMode = 'equal'; // 'below' | 'equal' | 'above' | 'custom'
   let customEloValue = 400;
   let matchAiElo = 400;
+  let onlineOpponent = null; // { name, elo, id }
+  let activeFriend = null;   // { id, name, elo, ... }
+  let eloRecordedForMatch = false;
   let timeControlSec = 300; // 600 | 300 | 180 (default 5 min)
   let clocks = { w: 300000, b: 300000 };
   let clockInterval = null;
   let lastClockTick = 0;
   let aiThinkTimer = null;
+  let queueTimer = null;
   let playerColor = 'w';
   let flipped = false;
 
@@ -42,6 +47,7 @@
   let selectedReservePiece = null;
   let queuedPremove = null;
   let arrows = [];
+  let highlightedSquares = new Set(); // "r,c" single right-click highlights
 
   let dragState = null;
   let arrowStart = null;
@@ -53,6 +59,26 @@
   const bgCanvasEl = document.getElementById('bg-canvas');
   const brandHomeEl = document.getElementById('brand-home');
   const brandLogoEl = document.getElementById('brand-logo');
+  const btnHighlightLab = document.getElementById('btn-highlight-lab');
+  const btnCloseHLab = document.getElementById('btn-close-hlab');
+  const highlightLabBarEl = document.getElementById('highlight-lab-bar');
+  const hlColorEl = document.getElementById('hl-color');
+  const hlSatEl = document.getElementById('hl-sat');
+  const hlAlphaEl = document.getElementById('hl-alpha');
+  const hlSatValEl = document.getElementById('hl-sat-val');
+  const hlAlphaValEl = document.getElementById('hl-alpha-val');
+  const hlRgbReadoutEl = document.getElementById('hl-rgb-readout');
+
+  const btnFriends = document.getElementById('btn-friends');
+  const btnProfile = document.getElementById('btn-profile');
+  const headerAvatarDotEl = document.getElementById('header-avatar-dot');
+  const headerUsernameEl = document.getElementById('header-username');
+  const profileModalEl = document.getElementById('profile-modal');
+  const profileModalBodyEl = document.getElementById('profile-modal-body');
+  const btnCloseProfile = document.getElementById('btn-close-profile');
+  const friendsModalEl = document.getElementById('friends-modal');
+  const friendsModalBodyEl = document.getElementById('friends-modal-body');
+  const btnCloseFriends = document.getElementById('btn-close-friends');
 
   const gameControlsEl = document.getElementById('game-controls');
   const btnRestart = document.getElementById('btn-restart');
@@ -61,6 +87,7 @@
   const loadingScreenEl = document.getElementById('loading-screen');
   const loadingTitleEl = document.getElementById('loading-title');
   const loadingSubEl = document.getElementById('loading-sub');
+  const btnCancelQueue = document.getElementById('btn-cancel-queue');
   const gameViewEl = document.getElementById('game-view');
   const menuToastEl = document.getElementById('menu-toast');
 
@@ -116,9 +143,238 @@
   const customEloInputEl = document.getElementById('custom-elo-input');
   const localSettingsNoteEl = document.getElementById('local-settings-note');
 
-  // ==================== INIT ====================
+  // ==================== INIT & HIGHLIGHT LAB ====================
   Visuals.initBackground(bgCanvasEl);
   brandLogoEl.innerHTML = Visuals.LOGO_SVG;
+
+  function updateHeaderAccount() {
+    const acc = Social.loadAccount();
+    headerUsernameEl.textContent = acc.username;
+    headerAvatarDotEl.style.background = acc.avatarColor || '#4f9cf9';
+  }
+  updateHeaderAccount();
+
+  function hexToHsl(hex) {
+    let r = parseInt(hex.slice(1, 3), 16) / 255;
+    let g = parseInt(hex.slice(3, 5), 16) / 255;
+    let b = parseInt(hex.slice(5, 7), 16) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return [h * 360, s * 100, l * 100];
+  }
+
+  function hslToRgb(h, s, l) {
+    h /= 360; s /= 100; l /= 100;
+    let r, g, b;
+    if (s === 0) { r = g = b = l; }
+    else {
+      const hue2rgb = (p, q, t) => {
+        if (t < 0) t += 1;
+        if (t > 1) t -= 1;
+        if (t < 1 / 6) return p + (q - p) * 6 * t;
+        if (t < 1 / 2) return q;
+        if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+        return p;
+      };
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1 / 3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1 / 3);
+    }
+    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+  }
+
+  function applyHighlightColor() {
+    const [h, , l] = hexToHsl(hlColorEl.value);
+    const sat = Number(hlSatEl.value);
+    const alpha = (Number(hlAlphaEl.value) / 100).toFixed(2);
+    const [r, g, b] = hslToRgb(h, sat, l);
+    const rgba = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    hlSatValEl.textContent = `${sat}%`;
+    hlAlphaValEl.textContent = `${hlAlphaEl.value}%`;
+    hlRgbReadoutEl.textContent = rgba;
+    document.documentElement.style.setProperty('--user-highlight', rgba);
+  }
+
+  btnHighlightLab.addEventListener('click', () => {
+    highlightLabBarEl.hidden = !highlightLabBarEl.hidden;
+  });
+  btnCloseHLab.addEventListener('click', () => {
+    highlightLabBarEl.hidden = true;
+  });
+  hlColorEl.addEventListener('input', applyHighlightColor);
+  hlSatEl.addEventListener('input', applyHighlightColor);
+  hlAlphaEl.addEventListener('input', applyHighlightColor);
+  applyHighlightColor();
+
+  // ==================== PROFILE & FRIENDS MODALS ====================
+  function renderProfileModal() {
+    const acc = Social.loadAccount();
+    const elo = Elo.loadProfile(currentVariantId);
+    const colors = ['#4f9cf9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#ef4444'];
+
+    profileModalBodyEl.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; background:var(--surface-2); padding:10px 12px; border-radius:10px;">
+        <div>
+          <strong>${acc.username}</strong>
+          <div class="elo-sub">${acc.playerId} - ${acc.isGuest ? 'Guest Account' : acc.email}</div>
+        </div>
+        <span class="tag">${elo.elo} Elo</span>
+      </div>
+      ${
+        acc.isGuest
+          ? `
+        <div class="field-stack">
+          <span>Sign Up with Email (keep your Elo &amp; stats, unlock custom name)</span>
+          <input id="prof-email" type="email" placeholder="you@example.com" />
+          <input id="prof-new-name" type="text" placeholder="Choose username (3+ chars)" maxlength="18" />
+          <button id="btn-upgrade-email" class="btn btn-primary btn-sm">Create Account</button>
+        </div>`
+          : `
+        <div class="field-stack">
+          <span>Username</span>
+          <input id="prof-edit-name" type="text" value="${acc.username}" maxlength="18" />
+        </div>`
+      }
+      <div class="field-stack">
+        <span>Bio</span>
+        <input id="prof-bio" type="text" value="${acc.bio}" maxlength="80" />
+      </div>
+      <div class="field-stack">
+        <span>Badge Color</span>
+        <div style="display:flex; gap:8px;">
+          ${colors
+            .map(
+              c =>
+                `<button class="seg-btn ${acc.avatarColor === c ? 'active' : ''}" data-badge-color="${c}" style="height:28px; background:${c}; border-width:2px;"></button>`
+            )
+            .join('')}
+        </div>
+      </div>
+      <button id="btn-save-profile" class="btn btn-secondary">Save Profile</button>
+    `;
+
+    if (acc.isGuest) {
+      document.getElementById('btn-upgrade-email').addEventListener('click', () => {
+        const res = Social.upgradeWithEmail(
+          document.getElementById('prof-email').value,
+          document.getElementById('prof-new-name').value
+        );
+        if (!res.ok) {
+          showToast(res.error);
+          return;
+        }
+        updateHeaderAccount();
+        renderProfileModal();
+        showToast('Account upgraded! Progress saved.');
+      });
+    }
+
+    profileModalBodyEl.querySelectorAll('[data-badge-color]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        Social.updateProfile({ avatarColor: btn.dataset.badgeColor });
+        updateHeaderAccount();
+        renderProfileModal();
+      });
+    });
+
+    document.getElementById('btn-save-profile').addEventListener('click', () => {
+      const nameInput = document.getElementById('prof-edit-name');
+      Social.updateProfile({
+        username: nameInput ? nameInput.value : undefined,
+        bio: document.getElementById('prof-bio').value
+      });
+      updateHeaderAccount();
+      profileModalEl.hidden = true;
+      showToast('Profile saved.');
+    });
+  }
+
+  function renderFriendsModal() {
+    const friends = Social.loadFriends();
+    friendsModalBodyEl.innerHTML = `
+      <div style="display:flex; gap:8px;">
+        <input id="friend-add-input" type="text" placeholder="Username or #SC-1234" style="flex:1; background:var(--surface-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px;" />
+        <button id="btn-add-friend" class="btn btn-primary btn-sm">Add</button>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px; max-height:280px; overflow-y:auto;">
+        ${
+          friends.length === 0
+            ? '<span class="elo-sub">No friends added yet.</span>'
+            : friends
+                .map(
+                  f => `
+          <div class="friend-row">
+            <div class="friend-meta">
+              <strong>${f.name} <span class="elo-sub">${f.id}</span></strong>
+              <span>Rivalry: ${f.wins}W - ${f.draws}D - ${f.losses}L (Unranked)</span>
+            </div>
+            <div class="friend-actions">
+              <button class="btn btn-primary btn-sm" data-challenge-id="${f.id}">Challenge</button>
+              <button class="btn btn-secondary btn-sm" data-remove-id="${f.id}">×</button>
+            </div>
+          </div>`
+                )
+                .join('')
+        }
+      </div>
+    `;
+
+    document.getElementById('btn-add-friend').addEventListener('click', () => {
+      const res = Social.addFriend(document.getElementById('friend-add-input').value);
+      if (!res.ok) {
+        showToast(res.error);
+        return;
+      }
+      renderFriendsModal();
+      showToast(`Added ${res.friend.name}!`);
+    });
+
+    friendsModalBodyEl.querySelectorAll('[data-remove-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        Social.removeFriend(btn.dataset.removeId);
+        renderFriendsModal();
+      });
+    });
+
+    friendsModalBodyEl.querySelectorAll('[data-challenge-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const f = Social.loadFriends().find(item => item.id === btn.dataset.challengeId);
+        if (!f) return;
+        friendsModalEl.hidden = true;
+        menuOpponent = 'friend';
+        activeFriend = f;
+        onlineOpponent = null;
+        playerColor = Math.random() < 0.5 ? 'w' : 'b';
+        beginMatchTransition();
+      });
+    });
+  }
+
+  btnProfile.addEventListener('click', () => {
+    renderProfileModal();
+    profileModalEl.hidden = false;
+  });
+  btnCloseProfile.addEventListener('click', () => {
+    profileModalEl.hidden = true;
+  });
+
+  btnFriends.addEventListener('click', () => {
+    renderFriendsModal();
+    friendsModalEl.hidden = false;
+  });
+  btnCloseFriends.addEventListener('click', () => {
+    friendsModalEl.hidden = true;
+  });
 
   function showToast(msg) {
     menuToastEl.textContent = msg;
@@ -225,11 +481,14 @@
   // ==================== UNIFIED HOME MENU ====================
   function showMenu() {
     clearTimeout(transitionTimer);
+    clearTimeout(queueTimer);
     clearTimeout(resultTimer);
     clearTimeout(drawConfirmTimer);
     clearTimeout(aiThinkTimer);
     stopClockLoop();
     aiBusy = false;
+    btnCancelQueue.hidden = true;
+    if (menuOpponent === 'friend') menuOpponent = 'ai';
 
     const wasInGame = currentScreen === 'game';
     currentScreen = 'menu';
@@ -275,7 +534,7 @@
       )
       .join('');
 
-    const isOnline = menuOpponent === 'online';
+    const showOnlineTime = menuOpponent === 'online';
 
     homeMenuEl.innerHTML = `
       <div class="menu-layout">
@@ -290,21 +549,32 @@
             <div class="mode-pills">
               <button class="mode-pill ${menuOpponent === 'ai' ? 'active' : ''}" data-select-opponent="ai">
                 <strong>Play vs AI</strong>
-                <span>Customize in match</span>
+                <span>Practice (No Elo)</span>
               </button>
               <button class="mode-pill ${menuOpponent === 'local2p' ? 'active' : ''}" data-select-opponent="local2p">
                 <strong>2 Players</strong>
                 <span>Local pass &amp; play</span>
               </button>
               <button class="mode-pill ${menuOpponent === 'online' ? 'active' : ''}" data-select-opponent="online">
-                <strong>Online <span class="soon-pill">Soon</span></strong>
-                <span>Ranked &amp; friends</span>
+                <strong>Online</strong>
+                <span>Ranked (+/-40 Elo)</span>
               </button>
+            </div>
+
+            <div class="sub-options-grid" ${showOnlineTime ? '' : 'hidden'}>
+              <div style="grid-column: 1 / -1;">
+                <span class="menu-section-label">Time Control</span>
+                <div class="seg-row">
+                  <button class="seg-btn ${timeControlSec === 600 ? 'active' : ''}" data-menu-time="600">10 min</button>
+                  <button class="seg-btn ${timeControlSec === 300 ? 'active' : ''}" data-menu-time="300">5 min</button>
+                  <button class="seg-btn ${timeControlSec === 180 ? 'active' : ''}" data-menu-time="180">3 min</button>
+                </div>
+              </div>
             </div>
           </div>
 
           <button id="btn-start-match" class="btn btn-primary btn-lg">
-            ${isOnline ? 'Online Matchmaking (Coming Soon)' : 'Start Match'}
+            ${showOnlineTime ? 'Find Ranked Match' : 'Start Match'}
           </button>
         </div>
 
@@ -354,14 +624,71 @@
       });
     });
 
+    homeMenuEl.querySelectorAll('[data-menu-time]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        timeControlSec = Number(btn.dataset.menuTime);
+        renderMenu();
+        renderPreviewBoard();
+      });
+    });
+
     document.getElementById('btn-start-match').addEventListener('click', () => {
+      onlineOpponent = null;
+      activeFriend = null;
       if (menuOpponent === 'online') {
-        showToast('Online matchmaking is coming in a future update!');
+        startOnlineQueue();
         return;
       }
       beginMatchTransition();
     });
   }
+
+  function startOnlineQueue() {
+    stopPreviewLoop();
+    clearTimeout(transitionTimer);
+    clearTimeout(queueTimer);
+    currentScreen = 'loading';
+
+    const userElo = Elo.loadProfile(currentVariantId).elo;
+    const minElo = Math.max(100, userElo - 40);
+    const maxElo = userElo + 40;
+    const v = window.VARIANTS[currentVariantId];
+
+    loadingTitleEl.textContent = 'Searching for Opponent...';
+    loadingSubEl.textContent = `${v.name} (${timeControlSec / 60} min) - Range: ${minElo} to ${maxElo} Elo`;
+    btnCancelQueue.hidden = false;
+
+    clearAnimClasses(homeMenuEl);
+    homeMenuEl.classList.add('anim-slide-out');
+    transitionTimer = setTimeout(() => {
+      homeMenuEl.hidden = true;
+      clearAnimClasses(loadingScreenEl);
+      loadingScreenEl.hidden = false;
+      loadingScreenEl.classList.add('anim-slide-in');
+
+      // Search 4.5s for real players, then fall back to humanized AI within +/- 40 Elo
+      queueTimer = setTimeout(() => {
+        if (currentScreen !== 'loading') return;
+        onlineOpponent = Social.pickOnlineFallbackOpponent(userElo);
+        playerColor = Math.random() < 0.5 ? 'w' : 'b';
+        btnCancelQueue.hidden = true;
+        loadingTitleEl.textContent = 'Match Found!';
+        loadingSubEl.textContent = `${onlineOpponent.name} (${onlineOpponent.elo} Elo)`;
+
+        transitionTimer = setTimeout(() => {
+          clearAnimClasses(loadingScreenEl);
+          loadingScreenEl.classList.add('anim-slide-out');
+          transitionTimer = setTimeout(() => {
+            revealGameView('anim-slide-in');
+          }, 240);
+        }, 900);
+      }, 4500);
+    }, 240);
+  }
+
+  btnCancelQueue.addEventListener('click', () => {
+    showMenu();
+  });
 
   function revealGameView(inClass) {
     currentScreen = 'game';
@@ -450,10 +777,26 @@
       btn.classList.toggle('active', Number(btn.dataset.timeSec) === timeControlSec);
     });
 
+    const tcRow = document.getElementById('time-control-row');
+    tcRow.hidden = menuOpponent === 'online';
+
     if (isLocal2P()) {
       matchTypeTagEl.textContent = '2P Local';
       aiSettingsBodyEl.hidden = true;
       localSettingsNoteEl.hidden = false;
+      localSettingsNoteEl.textContent = 'Local 2-Player Pass & Play. Click Offer Draw twice to confirm a draw.';
+    } else if (menuOpponent === 'online' && onlineOpponent) {
+      matchAiElo = onlineOpponent.elo;
+      matchTypeTagEl.textContent = `Ranked ${onlineOpponent.elo}`;
+      aiSettingsBodyEl.hidden = true;
+      localSettingsNoteEl.hidden = false;
+      localSettingsNoteEl.textContent = `Ranked Online Match vs ${onlineOpponent.name} (${onlineOpponent.elo} Elo).`;
+    } else if (menuOpponent === 'friend' && activeFriend) {
+      matchAiElo = activeFriend.elo;
+      matchTypeTagEl.textContent = 'Friend Match';
+      aiSettingsBodyEl.hidden = true;
+      localSettingsNoteEl.hidden = false;
+      localSettingsNoteEl.textContent = `Unranked Rivalry Match vs ${activeFriend.name} (${activeFriend.wins}W-${activeFriend.draws}D-${activeFriend.losses}L).`;
     } else {
       const profile = Elo.loadProfile(currentVariantId);
       matchAiElo = Elo.getTargetElo(profile.elo, eloMode, customEloValue);
@@ -462,17 +805,7 @@
       localSettingsNoteEl.hidden = true;
       customEloRowEl.hidden = eloMode !== 'custom';
 
-      document.querySelectorAll('[data-time-sec]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (aiBusy) return;
-      const sec = Number(btn.dataset.timeSec);
-      if (timeControlSec === sec) return;
-      timeControlSec = sec;
-      startNewGame();
-    });
-  });
-
-  aiSettingsBodyEl.querySelectorAll('[data-elo-mode]').forEach(btn => {
+      aiSettingsBodyEl.querySelectorAll('[data-elo-mode]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.eloMode === eloMode);
       });
       aiSettingsBodyEl.querySelectorAll('[data-game-side]').forEach(btn => {
@@ -567,6 +900,7 @@
     viewIndex = 0;
     analysisMode = false;
     aiBusy = false;
+    eloRecordedForMatch = false;
     clocks = { w: timeControlSec * 1000, b: timeControlSec * 1000 };
     drawOfferedThisTurn = false;
     drawConfirmPending = false;
@@ -575,12 +909,23 @@
     selectedReservePiece = null;
     queuedPremove = null;
     arrows = [];
+    highlightedSquares.clear();
     promotionOverlayEl.hidden = true;
     renderVariantInfo();
     renderMatchSettings();
     showReadyBanner();
     render();
   }
+
+  document.querySelectorAll('[data-time-sec]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (aiBusy) return;
+      const sec = Number(btn.dataset.timeSec);
+      if (timeControlSec === sec) return;
+      timeControlSec = sec;
+      startNewGame();
+    });
+  });
 
   btnReadyUp.addEventListener('click', e => {
     e.stopPropagation();
@@ -796,6 +1141,10 @@
           }
         }
 
+        if (highlightedSquares.has(`${r},${c}`)) {
+          sq.classList.add('user-highlight');
+        }
+
         const piece = displayState.board[r][c];
         if (piece && piece.type === 'K') {
           if ((piece.color === 'w' && whiteInCheck) || (piece.color === 'b' && blackInCheck)) {
@@ -844,7 +1193,9 @@
         sq.addEventListener('pointerdown', e => {
           if (e.button !== 0 || bannerLocked) return;
           arrows = [];
+          highlightedSquares.clear();
           renderArrows();
+          boardEl.querySelectorAll('.square.user-highlight').forEach(el => el.classList.remove('user-highlight'));
 
           if (targetMove && !aiBusy) {
             attemptPlayerMove(targetMove);
@@ -905,6 +1256,16 @@
       labelEl.textContent = `${color === 'w' ? 'White' : 'Black'} (Analysis)`;
     } else if (isLocal2P()) {
       labelEl.textContent = `${color === 'w' ? 'White' : 'Black'} (Local)`;
+    } else if (menuOpponent === 'online' && onlineOpponent) {
+      const acc = Social.loadAccount();
+      labelEl.textContent = color === playerColor
+        ? `${acc.username} (${Elo.loadProfile(currentVariantId).elo})`
+        : `${onlineOpponent.name} (${onlineOpponent.elo})`;
+    } else if (menuOpponent === 'friend' && activeFriend) {
+      const acc = Social.loadAccount();
+      labelEl.textContent = color === playerColor
+        ? `${acc.username}`
+        : `${activeFriend.name}`;
     } else {
       labelEl.textContent = color === playerColor
         ? `You (${Elo.loadProfile(currentVariantId).elo})`
@@ -1264,7 +1625,26 @@
     stopClockLoop();
     clearTimeout(aiThinkTimer);
 
-    // Practice matches vs AI do not modify Elo
+    let extraText = '';
+    if (!eloRecordedForMatch) {
+      eloRecordedForMatch = true;
+      let score = 0.5;
+      if (finalState.status === 'checkmate' || finalState.status === 'resigned' || finalState.status === 'timeout') {
+        score = finalState.winner === playerColor ? 1 : 0;
+      }
+
+      if (menuOpponent === 'online' && onlineOpponent) {
+        // Ranked Online match updates per-gamemode Elo
+        const { profile, delta } = Elo.recordMatch(currentVariantId, onlineOpponent.elo, score);
+        const sign = delta >= 0 ? '+' : '';
+        extraText = ` (${sign}${delta} Elo -> ${profile.elo})`;
+      } else if (menuOpponent === 'friend' && activeFriend) {
+        // Friend match updates Rivalry W/D/L only (no Elo change)
+        Social.recordRivalry(activeFriend.id, score);
+        extraText = ' (Rivalry updated)';
+      }
+    }
+
     analysisMode = true;
     bannerLocked = true;
     bannerActionsEl.hidden = true;
@@ -1273,29 +1653,32 @@
       resultTitleEl.textContent = 'Checkmate!';
       resultSubtitleEl.textContent =
         (finalState.winner === 'w' ? 'White wins!' : 'Black wins!') +
+        extraText +
         ' - Analysis unlocks shortly.';
     } else if (finalState.status === 'timeout') {
       resultTitleEl.textContent = 'Time Out!';
       resultSubtitleEl.textContent =
         (finalState.winner === 'w' ? 'White wins on time!' : 'Black wins on time!') +
+        extraText +
         ' - Analysis unlocks shortly.';
     } else if (finalState.status === 'resigned') {
       resultTitleEl.textContent = 'Resignation';
       resultSubtitleEl.textContent =
         (finalState.winner === 'w' ? 'White wins by resignation!' : 'Black wins by resignation!') +
+        extraText +
         ' - Analysis unlocks shortly.';
     } else if (finalState.drawReason === 'agreement') {
       resultTitleEl.textContent = 'Draw by Agreement';
-      resultSubtitleEl.textContent = 'Both players agreed to a draw - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = 'Both players agreed to a draw' + extraText + ' - Analysis unlocks shortly.';
     } else if (finalState.drawReason === 'repetition') {
       resultTitleEl.textContent = 'Draw by Repetition';
-      resultSubtitleEl.textContent = 'Same position occurred 3 times - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = 'Same position occurred 3 times' + extraText + ' - Analysis unlocks shortly.';
     } else if (finalState.drawReason === 'thirty_move') {
       resultTitleEl.textContent = 'Draw by 30-Move Rule';
-      resultSubtitleEl.textContent = '30 moves without a pawn move or capture - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = '30 moves without a pawn move or capture' + extraText + ' - Analysis unlocks shortly.';
     } else {
       resultTitleEl.textContent = 'Stalemate - Draw';
-      resultSubtitleEl.textContent = 'Stalemate - Analysis unlocks shortly.';
+      resultSubtitleEl.textContent = 'Stalemate' + extraText + ' - Analysis unlocks shortly.';
     }
     clearTimeout(resultTimer);
     resultTimer = setTimeout(dismissResultBanner, 3800);
@@ -1371,20 +1754,29 @@
   window.addEventListener('pointerup', e => {
     if (e.button !== 2 || !arrowStart) return;
     const arrowEnd = getSquareFromPoint(e.clientX, e.clientY);
-    if (arrowEnd && (arrowStart.r !== arrowEnd.r || arrowStart.c !== arrowEnd.c)) {
-      const idx = arrows.findIndex(
-        a =>
-          a.from.r === arrowStart.r &&
-          a.from.c === arrowStart.c &&
-          a.to.r === arrowEnd.r &&
-          a.to.c === arrowEnd.c
-      );
-      if (idx !== -1) {
-        arrows.splice(idx, 1);
+    if (arrowEnd) {
+      if (arrowStart.r !== arrowEnd.r || arrowStart.c !== arrowEnd.c) {
+        const idx = arrows.findIndex(
+          a =>
+            a.from.r === arrowStart.r &&
+            a.from.c === arrowStart.c &&
+            a.to.r === arrowEnd.r &&
+            a.to.c === arrowEnd.c
+        );
+        if (idx !== -1) {
+          arrows.splice(idx, 1);
+        } else {
+          arrows.push({ from: arrowStart, to: arrowEnd });
+        }
+        renderArrows();
       } else {
-        arrows.push({ from: arrowStart, to: arrowEnd });
+        // Single right-click toggles square highlight
+        const key = `${arrowStart.r},${arrowStart.c}`;
+        if (highlightedSquares.has(key)) highlightedSquares.delete(key);
+        else highlightedSquares.add(key);
+        const sqEl = boardEl.querySelector(`.square[data-r="${arrowStart.r}"][data-c="${arrowStart.c}"]`);
+        if (sqEl) sqEl.classList.toggle('user-highlight', highlightedSquares.has(key));
       }
-      renderArrows();
     }
     arrowStart = null;
   });

@@ -17,16 +17,44 @@
       </div>
 
       <div class="controls-bar">
+        <button id="btn-highlight-lab" class="btn btn-secondary">Highlight Color</button>
+        <button id="btn-friends" class="btn btn-secondary">Friends</button>
+        <button id="btn-profile" class="btn btn-secondary">
+          <span class="profile-dot" id="header-avatar-dot"></span>
+          <span id="header-username">Guest</span>
+        </button>
         <div id="game-controls" class="game-controls" hidden>
           <button id="btn-restart" class="btn btn-primary">New Game</button>
         </div>
       </div>
     </header>
 
+    <!-- Temporary Highlight Color / Saturation / Transparency Lab -->
+    <section id="highlight-lab-bar" class="visual-lab-bar" hidden>
+      <div class="lab-bar-inner">
+        <label class="lab-field">
+          <span>Color</span>
+          <input id="hl-color" type="color" value="#ef4444" />
+        </label>
+        <label class="lab-field">
+          <span>Saturation</span>
+          <input id="hl-sat" type="range" min="0" max="100" value="85" />
+          <span id="hl-sat-val" class="speed-val">85%</span>
+        </label>
+        <label class="lab-field">
+          <span>Transparency</span>
+          <input id="hl-alpha" type="range" min="10" max="90" value="50" />
+          <span id="hl-alpha-val" class="speed-val">50%</span>
+        </label>
+        <code id="hl-rgb-readout" class="rgb-readout">rgba(239, 68, 68, 0.50)</code>
+        <button id="btn-close-hlab" class="btn btn-secondary btn-sm">Done</button>
+      </div>
+    </section>
+
     <!-- Precursor Home Menu -->
     <section id="home-menu" class="home-menu"></section>
 
-    <!-- Loading Transition Overlay -->
+    <!-- Loading / Online Queue Transition Overlay -->
     <section id="loading-screen" class="loading-screen" hidden>
       <div class="loading-card">
         <div class="loading-grid" aria-hidden="true">
@@ -34,6 +62,7 @@
         </div>
         <h2 id="loading-title">Preparing Match...</h2>
         <p id="loading-sub">Pocket Chess - Play vs AI</p>
+        <button id="btn-cancel-queue" class="btn btn-secondary btn-sm" style="margin-top:14px;" hidden>Cancel Queue</button>
       </div>
     </section>
 
@@ -64,7 +93,6 @@
               </defs>
             </svg>
 
-            <!-- Across-the-board Ready Up & End-of-Game Banner -->
             <div class="board-result-banner" id="board-result-banner" hidden>
               <strong id="result-title">Match Ready</strong>
               <span id="result-subtitle">Click Ready to begin the match.</span>
@@ -131,13 +159,12 @@
             </div>
           </div>
 
-          <!-- In-Game Match Settings (keeps main menu clean) -->
           <div class="panel" id="match-settings-panel">
             <div class="panel-header">
               <h3>Match Settings</h3>
               <span class="tag" id="match-type-tag">vs AI</span>
             </div>
-            <div class="setting-row" style="margin-bottom: 12px;">
+            <div class="setting-row" id="time-control-row" style="margin-bottom: 12px;">
               <span class="setting-label">Time Control</span>
               <div class="seg-row">
                 <button class="seg-btn" data-time-sec="600">10 min</button>
@@ -167,12 +194,32 @@
                 </div>
               </div>
             </div>
-            <p id="local-settings-note" class="settings-note" hidden>
-              Local 2-Player Pass &amp; Play. Click Offer Draw twice to confirm a draw.
-            </p>
+            <p id="local-settings-note" class="settings-note" hidden></p>
           </div>
         </aside>
       </main>
+    </div>
+  </div>
+
+  <!-- Profile Modal -->
+  <div id="profile-modal" class="modal-backdrop" hidden>
+    <div class="modal-card">
+      <div class="panel-header">
+        <h3>Player Profile</h3>
+        <button id="btn-close-profile" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <div id="profile-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Friends & Rivalry Modal -->
+  <div id="friends-modal" class="modal-backdrop" hidden>
+    <div class="modal-card">
+      <div class="panel-header">
+        <h3>Friends &amp; Rivalries</h3>
+        <button id="btn-close-friends" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <div id="friends-modal-body" class="modal-body"></div>
     </div>
   </div>
 
@@ -187,6 +234,7 @@
   <script src="js/sound.js"></script>
   <script src="js/visuals.js"></script>
   <script src="js/elo.js"></script>
+  <script src="js/social.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/app.js"></script>

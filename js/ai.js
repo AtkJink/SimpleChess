@@ -371,9 +371,9 @@ window.ChessAI = (() => {
       baseMs *= 1.15;
     }
 
-    // 3. Scale by initial time control (10m = 1.0, 5m = 0.65, 3m = 0.44)
+    // 3. Scale by initial time control (10m = 1.0, 5m = 0.65, 3m = 0.44) and human pacing multiplier (1.35x)
     const tcScale = totalMs >= 540000 ? 1.0 : totalMs >= 270000 ? 0.65 : 0.44;
-    baseMs *= tcScale;
+    baseMs *= tcScale * 1.35;
 
     // 4. Time pressure compression when below 25% or < 35s
     const ratio = remainingMs / Math.max(1, totalMs);
@@ -382,9 +382,9 @@ window.ChessAI = (() => {
     }
 
     // 5. Hard safety caps so AI never flags or stalls too long
-    const maxCap = totalMs >= 540000 ? 9000 : totalMs >= 270000 ? 6000 : 4000;
-    const safeMax = Math.min(maxCap, Math.max(500, remainingMs * 0.3));
-    return Math.round(Math.max(450, Math.min(safeMax, baseMs)));
+    const maxCap = totalMs >= 540000 ? 12000 : totalMs >= 270000 ? 8000 : 5500;
+    const safeMax = Math.min(maxCap, Math.max(550, remainingMs * 0.3));
+    return Math.round(Math.max(500, Math.min(safeMax, baseMs)));
   }
 
   function chooseMove(state, targetElo = 400) {
