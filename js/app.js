@@ -8,8 +8,6 @@
   const CAP_ORDER = ['P', 'N', 'B', 'R', 'Q'];
 
   let currentScreen = 'menu'; // 'menu' | 'loading' | 'game'
-  let transitionStyle = 'fade'; // 'none' | 'fade' | 'slide' | 'scale' | 'blur' | 'loading'
-  let previewBaseMs = 1200;
 
   let currentVariantId = 'pocket';
   let menuOpponent = 'ai'; // 'ai' | 'local2p' | 'online'
@@ -47,12 +45,6 @@
   const bgCanvasEl = document.getElementById('bg-canvas');
   const brandHomeEl = document.getElementById('brand-home');
   const brandLogoEl = document.getElementById('brand-logo');
-  const btnPolishLab = document.getElementById('btn-polish-lab');
-  const btnClosePLab = document.getElementById('btn-close-plab');
-  const polishLabBarEl = document.getElementById('polish-lab-bar');
-  const labTransitionEl = document.getElementById('lab-transition');
-  const labPreviewSpeedEl = document.getElementById('lab-preview-speed');
-  const labSpeedValEl = document.getElementById('lab-speed-val');
 
   const gameControlsEl = document.getElementById('game-controls');
   const btnRestart = document.getElementById('btn-restart');
@@ -112,26 +104,9 @@
   const aiSettingsBodyEl = document.getElementById('ai-settings-body');
   const localSettingsNoteEl = document.getElementById('local-settings-note');
 
-  // ==================== INIT & LAB ====================
+  // ==================== INIT ====================
   Visuals.initBackground(bgCanvasEl);
   brandLogoEl.innerHTML = Visuals.LOGO_SVG;
-
-  btnPolishLab.addEventListener('click', () => {
-    polishLabBarEl.hidden = !polishLabBarEl.hidden;
-  });
-
-  btnClosePLab.addEventListener('click', () => {
-    polishLabBarEl.hidden = true;
-  });
-
-  labTransitionEl.addEventListener('change', () => {
-    transitionStyle = labTransitionEl.value;
-  });
-
-  labPreviewSpeedEl.addEventListener('input', () => {
-    previewBaseMs = Number(labPreviewSpeedEl.value);
-    labSpeedValEl.textContent = `${(previewBaseMs / 1000).toFixed(1)}s`;
-  });
 
   function showToast(msg) {
     menuToastEl.textContent = msg;
@@ -207,7 +182,7 @@
 
   function scheduleNextPreviewMove() {
     if (currentScreen !== 'menu') return;
-    const delay = previewBaseMs * (0.7 + Math.random() * 0.6);
+    const delay = 450 + Math.random() * 300; // 0.45s to 0.75s randomized
     previewTimer = setTimeout(stepPreviewMove, delay);
   }
 
@@ -241,9 +216,31 @@
     clearTimeout(resultTimer);
     clearTimeout(drawConfirmTimer);
     aiBusy = false;
+
+    const wasInGame = currentScreen === 'game';
     currentScreen = 'menu';
+
+    if (wasInGame) {
+      clearAnimClasses(gameViewEl);
+      gameViewEl.classList.add('anim-slide-out');
+      transitionTimer = setTimeout(() => {
+        clearAnimClasses(homeMenuEl);
+        clearAnimClasses(gameViewEl);
+        clearAnimClasses(loadingScreenEl);
+        homeMenuEl.hidden = false;
+        loadingScreenEl.hidden = true;
+        gameViewEl.hidden = true;
+        gameControlsEl.hidden = true;
+        homeMenuEl.classList.add('anim-slide-in');
+        renderMenu();
+        startPreviewGame();
+      }, 240);
+      return;
+    }
+
     clearAnimClasses(homeMenuEl);
     clearAnimClasses(gameViewEl);
+    clearAnimClasses(loadingScreenEl);
     homeMenuEl.hidden = false;
     loadingScreenEl.hidden = true;
     gameViewEl.hidden = true;
@@ -368,49 +365,32 @@
   function beginMatchTransition() {
     stopPreviewLoop();
     clearTimeout(transitionTimer);
+    currentScreen = 'loading';
 
-    if (transitionStyle === 'none') {
-      revealGameView('');
-      return;
-    }
+    const v = window.VARIANTS[currentVariantId];
+    const modeLabel = menuOpponent === 'local2p' ? '2 Players (Local)' : 'Play vs AI';
+    loadingTitleEl.textContent = 'Preparing Match...';
+    loadingSubEl.textContent = `${v.name} - ${modeLabel}`;
 
-    if (transitionStyle === 'loading') {
-      currentScreen = 'loading';
+    clearAnimClasses(homeMenuEl);
+    homeMenuEl.classList.add('anim-slide-out');
+
+    transitionTimer = setTimeout(() => {
       homeMenuEl.hidden = true;
       gameViewEl.hidden = true;
       gameControlsEl.hidden = true;
+      clearAnimClasses(loadingScreenEl);
       loadingScreenEl.hidden = false;
-
-      const v = window.VARIANTS[currentVariantId];
-      const modeLabel = menuOpponent === 'local2p' ? '2 Players (Local)' : 'Play vs AI';
-      loadingTitleEl.textContent = 'Preparing Match...';
-      loadingSubEl.textContent = `${v.name} - ${modeLabel}`;
+      loadingScreenEl.classList.add('anim-slide-in');
 
       transitionTimer = setTimeout(() => {
-        revealGameView('anim-fade-in');
-      }, 1250);
-      return;
-    }
-
-    // Disappear / Appear UI transitions: 'fade' | 'slide' | 'scale' | 'blur'
-    const outMap = {
-      fade: 'anim-fade-out',
-      slide: 'anim-slide-out',
-      scale: 'anim-scale-out',
-      blur: 'anim-blur-out'
-    };
-    const inMap = {
-      fade: 'anim-fade-in',
-      slide: 'anim-slide-in',
-      scale: 'anim-scale-in',
-      blur: 'anim-blur-in'
-    };
-
-    clearAnimClasses(homeMenuEl);
-    homeMenuEl.classList.add(outMap[transitionStyle]);
-    transitionTimer = setTimeout(() => {
-      revealGameView(inMap[transitionStyle]);
-    }, 280);
+        clearAnimClasses(loadingScreenEl);
+        loadingScreenEl.classList.add('anim-slide-out');
+        transitionTimer = setTimeout(() => {
+          revealGameView('anim-slide-in');
+        }, 240);
+      }, 1050);
+    }, 240);
   }
 
   // ==================== GAME ENGINE & UI ====================

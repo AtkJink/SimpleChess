@@ -17,35 +17,11 @@
       </div>
 
       <div class="controls-bar">
-        <button id="btn-polish-lab" class="btn btn-secondary">Transitions &amp; Speed</button>
         <div id="game-controls" class="game-controls" hidden>
           <button id="btn-restart" class="btn btn-primary">New Game</button>
         </div>
       </div>
     </header>
-
-    <!-- Temporary Lab for Transition Animations & Preview Speed -->
-    <section id="polish-lab-bar" class="visual-lab-bar" hidden>
-      <div class="lab-bar-inner">
-        <label class="lab-field">
-          <span>Menu Transition</span>
-          <select id="lab-transition">
-            <option value="none">1. None (Instant)</option>
-            <option value="fade" selected>2. Fade Out / Fade In</option>
-            <option value="slide">3. Slide &amp; Fade</option>
-            <option value="scale">4. Scale Zoom</option>
-            <option value="blur">5. Blur Dissolve</option>
-            <option value="loading">6. Loading Screen (1.25s)</option>
-          </select>
-        </label>
-        <label class="lab-field">
-          <span>Preview Speed</span>
-          <input id="lab-preview-speed" type="range" min="400" max="2800" step="100" value="1200" />
-          <span id="lab-speed-val" class="speed-val">1.2s</span>
-        </label>
-        <button id="btn-close-plab" class="btn btn-secondary btn-sm">Done</button>
-      </div>
-    </section>
 
     <!-- Precursor Home Menu -->
     <section id="home-menu" class="home-menu"></section>
